@@ -101,7 +101,8 @@ These flags are consumed by the launcher and control the container environment. 
 | `--host-access-docker-socket-enabled` | `--docker-socket` | Mount the host Docker socket |
 | `--host-access-aws-enabled` | `--aws` | Mount `~/.aws/` read-only, with writable sign-in folders of the sandboxes' own (see [AWS sign-ins](#aws-sign-ins)) |
 | `--host-access-git-enabled` | `--git` | Mount `~/.gitconfig` read-only |
-| `--host-access-ssh-enabled` | `--ssh` | Mount `~/.ssh/` read-only |
+| `--host-access-ssh-enabled` | `--ssh` | Mount `~/.ssh/` read-only; a terminal launch also forwards your shell's ssh-agent (see [SSH agent](#ssh-agent)) |
+| `--ssh-agent` / `--no-ssh-agent` | | Forward your shell's ssh-agent, with or without `--ssh` / do not forward it (see [SSH agent](#ssh-agent)) |
 | `--host-access-package-caches-enabled` | `--package-caches` | Keep go/npm/pip downloads made inside sessions in `~/.cache/claude-sandbox/` on the host |
 | `--model MODEL` | | Model to use (alias like `opus` or full ID like `claude-opus-4-8`) |
 | `--dangerous` | | Pass `--dangerously-skip-permissions` to claude/ralph and `--join` sessions (durable alternatives: `dangerous: true` in config.yaml, or `CLAUDE_SANDBOX_DANGEROUS=1`) |
@@ -2047,6 +2048,7 @@ Control which host resources are mounted into the container. Each can be enabled
 hostAccess:
   ssh:
     enabled: true
+    agent: off      # forward | off; unset: forward with ssh on (see SSH agent)
   git:
     enabled: true
   dockerSocket:
@@ -2278,6 +2280,7 @@ If no `.claude-sandbox/Dockerfile` is found anywhere up to `/`, the launcher war
 | `ANTHROPIC_API_KEY` | (none) | Passed through to the container by name (a bare `-e ANTHROPIC_API_KEY`, which docker resolves from the launcher's environment), so the key never appears in the `docker create` argv visible to `ps`. Forwarded only when set on the launcher host (even to empty, which then outranks any env file); unset, no `-e` is passed at all, so an `ANTHROPIC_API_KEY` from the `.claude-sandbox/env` cascade reaches the container — see [`.claude-sandbox/env`](#claude-sandboxenv) |
 | `CLAUDE_NOTIFICATION_WEBHOOK_URL` | (none) | Discord webhook for interactive notification hooks (permission prompts, idle) |
 | `CLAUDE_SANDBOX_HOST_ACCESS_SSH_ENABLED` | (unset) | Mount `~/.ssh/` read-only (equivalent to `--ssh`) |
+| `CLAUDE_SANDBOX_SSH_AGENT` | (unset: forward with ssh on, terminal launches only) | `forward`/`1`/`true`/`yes` forwards your shell's ssh-agent (equivalent to `--ssh-agent`), `off`/`0`/`false`/`no` does not (an explicit off over `hostAccess.ssh.agent`); any other value refuses the launch (see [SSH agent](#ssh-agent)) |
 | `CLAUDE_SANDBOX_HOST_ACCESS_GIT_ENABLED` | (unset) | Mount `~/.gitconfig` read-only (equivalent to `--git`) |
 | `CLAUDE_SANDBOX_HOST_ACCESS_DOCKER_SOCKET_ENABLED` | (unset) | Mount host Docker socket (equivalent to `--docker-socket`) |
 | `CLAUDE_SANDBOX_HOST_ACCESS_AWS_ENABLED` | (unset) | Mount `~/.aws/` read-only (equivalent to `--aws`) |
@@ -2431,7 +2434,37 @@ SSH, git, Docker socket, AWS and package-cache mounts are all opt-in. Enable the
 
 **Git** — mounts a read-only **copy** of `~/.gitconfig` so Claude can make commits with your identity. A copy is used (rather than the host file directly) because `git config` and many editors save via lock-and-rename, which would fail with `EBUSY` against a live single-file mountpoint — so your host-side `git config` keeps working while the sandbox runs. Host edits to `~/.gitconfig` are picked up on the next launch, not live.
 
-**SSH** — mounts `~/.ssh/` read-only so Claude can access git remotes over SSH.
+**SSH** — mounts `~/.ssh/` read-only so Claude can access git remotes over SSH. Keys you use only through your ssh-agent (passphrase-protected keys, hardware keys, keys loaded from elsewhere) need the agent, which a terminal launch with `--ssh` forwards by default: see [SSH agent](#ssh-agent).
+
+### SSH agent
+
+With ssh access on (`--ssh`, `CLAUDE_SANDBOX_HOST_ACCESS_SSH_ENABLED`, `hostAccess.ssh.enabled`), a **terminal** launch forwards your shell's ssh-agent too, so `ssh` and `git` over SSH inside the sandbox work as on the host. Without it, a host that accepts only keys held in your agent answers `Permission denied (publickey)` inside. Every launch that forwards prints one line saying so:
+
+```
+SSH agent: forwarded (/run/user/1000/gcr/ssh); sessions can sign as you with every key it holds, pass it on to the hosts your ~/.ssh/config gives ForwardAgent, and empty or lock it, but never read a key. Off: hostAccess.ssh.agent: off, --no-ssh-agent or CLAUDE_SANDBOX_SSH_AGENT=0.
+```
+
+**What it costs.** The sandbox's isolation shrinks by what the agent can do. A session can **sign as you** with every key loaded in the agent while it runs — passphrase-protected and hardware keys included, which the read-only `~/.ssh` alone does not make usable — but it never sees key material, and nothing outlives the session. Through your own `ForwardAgent yes` in `~/.ssh/config` it hands the agent on to every host it reaches (the launcher cannot override that: ssh reads your config first). And any client of an agent can manage it: `ssh-add -D` empties it and `ssh-add -x` locks it for your host sessions too. For tighter control load keys with `ssh-add -c` (confirm each use) or `ssh-add -h <host>` (destination constraints), or use a dedicated agent (below).
+
+**Turning it off.** `hostAccess.ssh.agent: off` in `config.yaml`, `--no-ssh-agent`, or `CLAUDE_SANDBOX_SSH_AGENT=0` (an explicit off, which beats a config `forward`). Precedence: flag > env > config > the default.
+
+**Agent only.** `hostAccess.ssh.agent: forward` (or `--ssh-agent`, `CLAUDE_SANDBOX_SSH_AGENT=1`) forwards the agent without the `~/.ssh` mount: the session can sign, but sees no key files and no ssh config (so no `ForwardAgent` either).
+
+**OpenSSH 10.1 and later.** OpenSSH 10.1 moved `ssh-agent`'s default socket, and the socket `sshd` makes for an `ssh -A` login, from `/tmp` into `~/.ssh/agent/`. On such a host the `--ssh` mount itself exposes those sockets to the session, so `agent: off` does not hide them: only turning `--ssh` off does, or running the agent with `ssh-agent -T` (socket back in `/tmp`).
+
+How it works:
+
+- **Source.** Only your shell's `SSH_AUTH_SOCK`. Once per launch, before any image work and within one second, the launcher resolves its symlinks (the common `~/.ssh/ssh_auth_sock` link included), requires a socket you own, and sends it one identities request; a dead socket (a stale tmux pane, a dropped `ssh -A` login) or a non-agent stands the forward down with one warning naming the off switch, and the launch goes on. A shell with no `SSH_AUTH_SOCK` at all stands it down silently, unless you asked for the forward explicitly (`--ssh-agent`, the env var or `agent: forward`), which gets the warning.
+- **Bind.** The resolved socket **file** is bound with `--mount type=bind` at `/run/claude-sandbox/ssh-agent.sock`, and `SSH_AUTH_SOCK` points there — never its directory (an agent's directory can be `$XDG_RUNTIME_DIR` itself, which holds your session bus). The bind pins the socket as it was at launch: an agent that re-creates its socket (a restarted `ssh-agent -a`) leaves the session on a dead one until `claude-sandbox --restart`. Socket-activated agents (gcr, systemd `ssh-agent.socket`) keep theirs. A `~/.ssh/config` `IdentityAgent <host path>` does not match inside; `IdentityAgent SSH_AUTH_SOCK` does.
+- **Refusals.** A socket at or under the host side of a **read-write** mount of the launch (the project, a writable `mounts:` entry), through which a session could replace it, is not forwarded (one warning; read-only mounts such as `~/.ssh` do not count). Neither is one when a `mounts:` entry covers `/run/claude-sandbox/ssh-agent.sock`.
+- **An env file's `SSH_AUTH_SOCK`.** An env file that **assigns** `SSH_AUTH_SOCK` is left alone: the launcher forwards nothing, its value reaches the container as written, and one line says so — adding, when no mount covers that path, that the container cannot reach it and a `mounts:` entry would. That is the dedicated-agent route below. Unlike other env-file path variables (AWS's are treated as shell values), an env-file agent path is not a socket the launcher forwards: a session can write env files. A **bare** `SSH_AUTH_SOCK` line (your shell's value passed through) is treated as the shell's value and forwarded.
+- **Who gets it.** Terminal launches (new, `[n]`, `--detach`, `--branch`, `[b]`, a tmux restore's resume, `--restart`); joins and attaches share the container's. **Ralph never** (unattended: nobody to see the line, and `ssh-add -c` would prompt on an empty display). **Headless** only on an explicit `forward` (key, env or `--ssh-agent`), its line on stderr: the default would be announced only in a daemon log. **macOS** stands down for now with one line: Docker Desktop offers `/run/host-services/ssh-auth.sock`, which you can bind with a `mounts:` entry and point `SSH_AUTH_SOCK` at from an env file. A Docker daemon that cannot see the socket (Docker Desktop on Linux, colima, a remote context) makes the create fail on the missing bind source; the launcher retries once without the agent, with one warning.
+- **Nested launches.** A launcher inside a sandbox forwards only what its outer launch forwarded (the `CLAUDE_SANDBOX_SSH_AGENT_SOURCE` the outer sets on every container), and only when its own `SSH_AUTH_SOCK` is the container path; otherwise one note.
+- **State.** The container's `claude-sandbox.sshagent` label records the outcome and who asked (`forward|stooddown|envfile|off` : `flag|env|config|default`). The config hash records only whether the forward was **wanted**, so every `--ssh` container started before this feature reports drift once on attach. An attach or join to a container whose forward stood down, while you want it and this shell has an agent, prints a note with the `--restart` command (not on macOS). `--restart` carries an explicit `--ssh-agent` / `--no-ssh-agent` (or the env switch) over, and an explicit off is replayed by tmux restores and printed in every resume command.
+- **SELinux.** On hosts running Docker with SELinux enabled (Fedora's `moby-engine`), the container may be denied the connect to an agent socket under `/run/user` (`ssh-add -l` inside fails with a permission error) although the line says forwarded. Not relabelled: `:z` on a socket the host keeps using would be wrong.
+- **Rootless Docker or `userns-remap`** maps the container user to another host uid, which the agent refuses.
+
+**A dedicated agent instead.** For a subset of keys, run your own agent at a fixed path (`ssh-agent -a ~/.cache/sandbox-ssh-agent/sock`, then `ssh-add` the keys it should hold, optionally with `-c` or `-h`), add a `mounts:` entry for `~/.cache/sandbox-ssh-agent` and an env-file line `SSH_AUTH_SOCK=<that dir>/sock`. Binding the directory survives that agent's restarts. Turn the shell forward off, or leave it: the env-file line stands it aside.
 
 **Package caches** — downloads a session makes (Go modules, the Go build cache, npm, pip) otherwise die with the container. When enabled, the launcher creates `~/.cache/claude-sandbox/{go-mod,go-build,npm,pip}` on the host (as you, mode `0700`, before `docker create`, so the entrypoint's mount-point rule leaves them writable; an existing one you own is tightened to `0700`), mounts each **writable** at the same path, and sets `GOMODCACHE`, `GOCACHE`, `npm_config_cache` and `PIP_CACHE_DIR` to point at them. A cache directory that cannot be made yours (a file or symlink in its place, another user's directory) is left out with one warning and the launch goes on; a `mounts:` entry that already covers a cache directory at the same path is kept instead of adding a second mount. A launcher run **inside** a sandbox mounts a cache only when the outer sandbox mounted it (its own `GOMODCACHE` etc. names that directory) — otherwise docker would create the host directory as root — and prints one note for the ones it leaves out. A `.claude-sandbox/env` file that sets one of those variables wins for that cache: the launcher then creates, mounts and sets nothing for it (the others are unaffected; mount a location outside the project yourself via `mounts:`), and a bare `GOMODCACHE` line passes your shell's value through. The tree is sandbox-only on purpose: it is never your own `~/go`, `~/.npm` or `~/.cache/pip`. Go verifies module zips on download but trusts extracted directories, so a shared cache would let a session plant a module your host toolchain then trusts; confined to its own tree, the blast radius is other sandbox sessions, which already share a trust level. The caches are content-addressed and lock-safe, so concurrent sessions are fine. Nothing evicts them — delete the directory to reset.
 

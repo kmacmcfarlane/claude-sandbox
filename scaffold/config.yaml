@@ -52,6 +52,17 @@
 #   # Mount ~/.ssh/ read-only (SSH keys for git remotes)
 #   ssh:
 #     enabled: true
+#     # The shell's ssh-agent (SSH_AUTH_SOCK). Unset: forwarded whenever ssh is
+#     # enabled, for terminal launches (never ralph; headless only on an
+#     # explicit forward), with one line every launch. A session can then sign
+#     # as you with every key the agent holds (never read one), pass it on to
+#     # hosts your ~/.ssh/config gives ForwardAgent, and empty or lock it.
+#     # forward also works without enabled (agent only: no key files, no ssh
+#     # config). Off also with --no-ssh-agent or CLAUDE_SANDBOX_SSH_AGENT=0.
+#     # On OpenSSH 10.1+ the agent's sockets live in ~/.ssh/agent/, which the
+#     # ~/.ssh mount exposes anyway: off does not hide them (turn ssh off, or
+#     # run the agent with ssh-agent -T).
+#     agent: off
 #   # Mount ~/.gitconfig read-only (git identity)
 #   git:
 #     enabled: true

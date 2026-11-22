@@ -354,6 +354,7 @@ func fromInspect(t sessions.Session, in inspected) sessions.Session {
 	t.CreatedAt, t.State = in.Created, in.State
 	t.Access = l[launch.LabelAccess]
 	t.HasAccess = t.Access != ""
+	t.SSHAgent = l[launch.LabelSSHAgent] // CS-LNCH-255
 	return t
 }
 
@@ -874,6 +875,9 @@ func (rs *restartState) composeMark(env *Env, f *launchFlags, cfg *cascade.Confi
 			" (claude flags a restart does not replay); pass them again after -- to keep them.")
 	}
 	carried, dropped := carryAccess(env, f, cfg, t)
+	if c, ok := carrySSHAgent(f, t); ok {
+		carried = append(carried, c)
+	}
 	if !t.HasAccess {
 		notes = append(notes, "Note: "+rs.who()+" predates access tracking; pass any access options again.")
 	}
@@ -958,6 +962,31 @@ func carryAccess(env *Env, f *launchFlags, cfg *cascade.Config, s sessions.Sessi
 		}
 	}
 	return carried, dropped
+}
+
+// carrySSHAgent carries an explicit ssh-agent choice over by the
+// claude-sandbox.sshagent label's SOURCE, whatever its outcome (CS-LNCH-255):
+// a flag or env forward as --ssh-agent, a flag or env off as --no-ssh-agent.
+// A config or default source is re-resolved by this launch, and this launch's
+// own --ssh-agent / --no-ssh-agent wins.
+func carrySSHAgent(f *launchFlags, s sessions.Session) (carriedOption, bool) {
+	if f.SSHAgent != nil {
+		return carriedOption{}, false
+	}
+	outcome, src, ok := launch.ParseSSHAgentLabel(s.SSHAgent)
+	if !ok || (src != launch.AccessFlag && src != launch.AccessEnv) {
+		return carriedOption{}, false
+	}
+	how := "given as a flag at its launch"
+	if src == launch.AccessEnv {
+		how = launch.SSHAgentEnv + " was set at its launch"
+	}
+	on := outcome != launch.SSHAgentOff
+	f.SSHAgent = &on
+	if on {
+		return carriedOption{"--ssh-agent", how}, true
+	}
+	return carriedOption{"--no-ssh-agent", how}, true
 }
 
 // beforeReserve runs right before the launch lock (CS-LNCH-218): end.lock,

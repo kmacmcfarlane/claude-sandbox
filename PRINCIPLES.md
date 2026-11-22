@@ -129,6 +129,27 @@ together with host parity and isolation.
   → `readonly`, one warning; a launcher in a sandbox without the outer's
   evidence mounts no host `~/.aws` (a private tmpfs or nothing for the caches).
 
+- `hostAccess.ssh.agent`: forward whenever ssh access is on, for terminal
+  launches (parity, answer 181 c: with `--ssh`, keys the host uses only
+  through its agent work inside as on the host; one `SSH agent:` line every
+  launch names the reach and the off switch). Isolation cost: a session can
+  sign as the user with every loaded key (passphrase-protected and hardware
+  keys included, never the key material, only while it runs), hand the agent
+  on to every host the user's `ForwardAgent` names, and empty or lock the host
+  agent (`ssh-add -D`/`-x`). Bounded by the `--ssh` opt-in, the source being
+  the operator's own `SSH_AUTH_SOCK` (probed, refused under a read-write
+  bind), and a socket-file bind, never its directory. Off switches:
+  `hostAccess.ssh.agent: off`, `--no-ssh-agent`, `CLAUDE_SANDBOX_SSH_AGENT=0`;
+  `forward` (or `--ssh-agent`) forwards without `~/.ssh` (agent only).
+  Deviations: never ralph; headless only on an explicit `forward` (its line
+  would reach only a daemon log); an env file that assigns `SSH_AUTH_SOCK` is
+  left to the user's own `mounts:` (unlike answer 177 b's AWS path vars),
+  with one line. Stand-downs (one warning or note, the launch goes on): no or
+  a dead `SSH_AUTH_SOCK`, a source under a read-write bind, a `mounts:` entry
+  covering the target, macOS, a launcher in a sandbox without the outer's
+  evidence, a Docker daemon that cannot see the socket (a create retry). On
+  OpenSSH 10.1+ the `--ssh` mount exposes `~/.ssh/agent/*` whatever the key.
+
 ## Proposed (awaiting operator approval)
 
 *Not approved. Candidates the personas and scenarios show are missing. Each

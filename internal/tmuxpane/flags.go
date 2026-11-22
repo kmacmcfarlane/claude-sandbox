@@ -145,7 +145,7 @@ var claudeBoolean = map[string]bool{
 // or restore-owned / one-shot (--new, --branch, --detach, --attach, --join,
 // --ralph, --limit, --rebuild, --update, --no-update-check,
 // --no-session-check, --allow-config-drift), and are never named.
-var LauncherNamed = []string{"--dangerous", "--ssh", "--git", "--docker-socket", "--aws", "--package-caches"}
+var LauncherNamed = []string{"--dangerous", "--ssh", "--git", "--docker-socket", "--aws", "--package-caches", "--ssh-agent"}
 
 // EnvNamed is the launcher environment switches named when set non-empty
 // (plan 09 § A.1). CLAUDE_SANDBOX_WORKTREE is not: the worktree is replayed
@@ -157,6 +157,21 @@ var EnvNamed = []string{
 	"CLAUDE_SANDBOX_HOST_ACCESS_SSH_ENABLED", "CLAUDE_SANDBOX_HOST_ACCESS_GIT_ENABLED",
 	"CLAUDE_SANDBOX_HOST_ACCESS_DOCKER_SOCKET_ENABLED", "CLAUDE_SANDBOX_HOST_ACCESS_AWS_ENABLED",
 	"CLAUDE_SANDBOX_HOST_ACCESS_PACKAGE_CACHES_ENABLED",
+	// CS-LNCH-255: named only for a forward value; an explicit off is
+	// replayed (Mark.SSHAgentOff).
+	"CLAUDE_SANDBOX_SSH_AGENT",
+}
+
+// sshAgentEnv is launch.SSHAgentEnv (tmuxpane does not import launch).
+const sshAgentEnv = "CLAUDE_SANDBOX_SSH_AGENT"
+
+// sshAgentForwardValue is launch's forward spelling of CLAUDE_SANDBOX_SSH_AGENT.
+func sshAgentForwardValue(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "forward", "1", "true", "yes":
+		return true
+	}
+	return false
 }
 
 // LaunchRecord is what a launch records for a later restore.
@@ -192,9 +207,15 @@ func Record(launcherGiven []string, model string, passthrough []string, getenv f
 	}
 	if getenv != nil {
 		for _, k := range EnvNamed {
-			if getenv(k) != "" {
-				r.Unreplayed = appendName(r.Unreplayed, k)
+			v := getenv(k)
+			if v == "" {
+				continue
 			}
+			if k == sshAgentEnv && !sshAgentForwardValue(v) {
+				// CS-LNCH-255: an off is replayed (Mark.SSHAgentOff), not named.
+				continue
+			}
+			r.Unreplayed = appendName(r.Unreplayed, k)
 		}
 	}
 	replay, named, ptModel := ScanPassthrough(passthrough)

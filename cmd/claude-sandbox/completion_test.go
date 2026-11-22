@@ -255,7 +255,7 @@ var _ = Describe("shell completion", func() {
 
 		It("narrows to the typed prefix and keeps completing after a launcher flag", func() {
 			r := f.complete("headless", "--dangerous", "--no-")
-			Expect(r.names).To(ConsistOf("--no-update-check", "--no-worktree", "--no-session-check"))
+			Expect(r.names).To(ConsistOf("--no-update-check", "--no-worktree", "--no-session-check", "--no-ssh-agent"))
 		})
 
 		It("completes --model with the model aliases", func() {

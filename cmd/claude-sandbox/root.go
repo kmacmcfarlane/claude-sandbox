@@ -407,7 +407,12 @@ Options:
   --docker-socket           Mount the host Docker socket into the container
   --aws                     Mount ~/.aws/ read-only into the container
   --git                     Mount ~/.gitconfig read-only into the container
-  --ssh                     Mount ~/.ssh/ read-only into the container
+  --ssh                     Mount ~/.ssh/ read-only into the container; with it, a terminal
+                            launch also forwards the shell's ssh-agent (SSH_AUTH_SOCK)
+  --ssh-agent               Forward the shell's ssh-agent, with or without --ssh (sessions can
+                            sign with every key it holds, never read one)
+  --no-ssh-agent            Do not forward the ssh-agent (also hostAccess.ssh.agent: off,
+                            CLAUDE_SANDBOX_SSH_AGENT=0)
   --package-caches          Mount ~/.cache/claude-sandbox/{go-mod,go-build,npm,pip} writable
                             and point GOMODCACHE/GOCACHE/npm_config_cache/PIP_CACHE_DIR at them
 
@@ -451,6 +456,9 @@ Environment variables:
   CLAUDE_SANDBOX_DOCKERFILE               Override child Dockerfile name
   CLAUDE_SANDBOX_HOST_ACCESS_*_ENABLED    Enable ssh/git/docker-socket/aws/package-caches mounts
   CLAUDE_SANDBOX_NO_UPDATE_CHECK          Skip Claude Code version check
+  CLAUDE_SANDBOX_SSH_AGENT=forward|off    Forward the ssh-agent or not (flag > env > config
+                                          'hostAccess.ssh.agent' > default: with ssh on, for a
+                                          terminal launch; never ralph; headless only when asked)
   CLAUDE_SANDBOX_WORKTREE=0|1             Worktree mode off/on (flag > env > config 'worktree' >
                                           default: off interactive, on ralph)
 
@@ -473,7 +481,10 @@ type launchFlags struct {
 	NoUpdateCheck               bool
 	SSH, Git, DockerSocket, AWS *bool
 	PackageCaches               *bool
-	Passthrough                 []string
+	// SSHAgent is the tri-state --ssh-agent/--no-ssh-agent (nil = not
+	// passed, CS-LNCH-247).
+	SSHAgent    *bool
+	Passthrough []string
 
 	// Worktree is the tri-state --worktree/--no-worktree choice (nil = not
 	// passed) and WorktreeName the optional "--worktree=NAME" value
@@ -589,6 +600,13 @@ func scanArgs(args []string, headless bool) (*launchFlags, error) {
 			i++
 		case "--host-access-package-caches-enabled", "--package-caches":
 			f.PackageCaches = boolTrue()
+			i++
+		case "--ssh-agent":
+			f.SSHAgent = boolTrue()
+			i++
+		case "--no-ssh-agent":
+			off := false
+			f.SSHAgent = &off
 			i++
 		case "--worktree":
 			f.Worktree = boolTrue()
@@ -1221,6 +1239,18 @@ func launchWith(env *Env, f *launchFlags, rr, version string, headless bool) err
 	if _, err := launch.ResolveAWSTokenCache(env.Getenv, cfg, awsTokenCacheSource); err != nil {
 		return exitErr(2, "Error: %v", err)
 	}
+	// CS-LNCH-247/248: the ssh-agent forward, resolved and its source checked
+	// once, here: before any image work and outside the launch lock, within
+	// one 1 s budget.
+	agentChoice, err := launch.ResolveSSHAgent(f.SSHAgent, env.Getenv, cfg,
+		cascade.KeyPathSourceOf(configSnap, "hostAccess", "ssh", "agent"),
+		launch.SSHEnabled(f.SSH, env.Getenv, cfg), headless, f.Ralph)
+	if err != nil {
+		return exitErr(2, "Error: %v", err)
+	}
+	agentState := launch.CheckSSHAgent(agentChoice, launch.SSHAgentCheck{
+		LookupEnv: env.lookupEnv, Env: envSnap, GOOS: env.GOOS, Err: env.Err,
+	})
 	// CS-LNCH-224: every configured value that becomes a container label is
 	// checked here, before any image work, and named with its source; Build
 	// re-checks every label as a backstop (CS-LNCH-226).
@@ -1438,7 +1468,9 @@ func launchWith(env *Env, f *launchFlags, rr, version string, headless bool) err
 		Continue: guardedContinue,
 		// CS-LNCH-188: resolved here; the ensure step runs under the lock.
 		NetworkWanted: launch.NetworkWanted(env.Getenv, cfg),
-		Out:           env.Out, Err: env.Err,
+		// CS-LNCH-247..252: settled above, before the image work.
+		SSHAgent: agentState,
+		Out:      env.Out, Err: env.Err,
 	}
 	// CS-LNCH-194/203: the host clipboard bridge, on by default for an
 	// interactive kind. Its display target is resolved here, after the image

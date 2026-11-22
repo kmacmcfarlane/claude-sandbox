@@ -189,6 +189,12 @@ type Inputs struct {
 	// GOOS overrides runtime.GOOS for the darwin stand-down (tests).
 	GOOS string
 
+	// SSHAgent is the ssh-agent forward settled before the image work
+	// (ResolveSSHAgent + CheckSSHAgent, CS-LNCH-247/248). Build binds it,
+	// or stands it down (CS-LNCH-249..252); the zero value is off. Only
+	// Want is hashed (CS-LNCH-254).
+	SSHAgent SSHAgentState
+
 	// LookupEnv tells set-but-empty from unset for the headless env allowlist
 	// (CS-LNCH-063). Nil falls back to Getenv, where "" reads as unset.
 	LookupEnv func(string) (string, bool)
@@ -291,7 +297,7 @@ const (
 
 // AccessOptions are LabelAccess's option names, in label order; each is the
 // launcher flag without its dashes.
-var AccessOptions = []string{"dangerous", "ssh", "git", "docker-socket", "aws", "package-caches"}
+var AccessOptions = []string{"dangerous", "ssh", "git", "docker-socket", "aws", "package-caches", "ssh-agent"}
 
 // accessSource is resolveFlag's answer with the source that decided it: ""
 // when off. A falsy switch is never "env": resolveFlag then falls to the
@@ -501,6 +507,12 @@ type Plan struct {
 	// ClipboardHelper is the helper the launcher spawned after
 	// the create, nil for none; a removed reservation stops it.
 	ClipboardHelper execx.Process
+	// SSHAgentSource is the host agent socket bound with --mount at
+	// SSHAgentTarget, "" when not forwarded (CS-LNCH-250). SSHAgent is the
+	// claude-sandbox.sshagent label's value; SSHAgentWanted the hashed want.
+	SSHAgentSource string
+	SSHAgent       string
+	SSHAgentWanted bool
 	// Instance is the container's instance noun ("" for ralph), for messages
 	// such as the --detach attach hint (CS-LNCH-113).
 	Instance string
@@ -917,6 +929,12 @@ func Build(in Inputs) (*Plan, error) {
 	// per-launch source; the WANTED value is hashed instead (CS-LNCH-201).
 	clipApplied := in.assembleClipboard(p)
 
+	// CS-LNCH-249..252: the ssh-agent forward, once every -v is known (Rule
+	// B compares against them). Its --mount is outside p.Volumes, so the
+	// normalized mount set never sees the per-shell socket path; the WANTED
+	// forward is hashed instead (CS-LNCH-254).
+	in.assembleSSHAgent(p, ssh && dirExists(filepath.Join(in.Home, ".ssh")))
+
 	// CS-SESS-020/021: hash the effective configuration, then record it and the
 	// contributing files on the container so a later attach can tell whether it
 	// is joining a container built from the config now on disk.
@@ -1039,6 +1057,8 @@ func Build(in Inputs) (*Plan, error) {
 	p.Labels = append(p.Labels, LabelOnHangup+"="+p.OnHangup)
 	// CS-LNCH-223: the access applied, after the fingerprint (unhashed).
 	p.Labels = append(p.Labels, LabelAccess+"="+p.Access)
+	// CS-LNCH-254: what the forward did and who asked, unhashed.
+	p.Labels = append(p.Labels, LabelSSHAgent+"="+p.SSHAgent)
 
 	// CS-LNCH-178..181: the terminal identity. After the fingerprint, and
 	// neither EnvFlags nor labels are hashed, so a launch from another
@@ -1105,6 +1125,9 @@ func (p *Plan) CreateArgs(workdir string) []string {
 	}
 	if p.ClipboardDir != "" {
 		args = append(args, "--mount", ClipboardMountArg(p.ClipboardDir)) // CS-LNCH-195
+	}
+	if p.SSHAgentSource != "" {
+		args = append(args, "--mount", SSHAgentMountArg(p.SSHAgentSource)) // CS-LNCH-250
 	}
 	args = append(args, "-w", workdir)
 	for _, ef := range p.EnvFiles {

@@ -115,9 +115,20 @@ type AWSAccess struct {
 	TokenCache *string `yaml:"tokenCache" json:"-"`
 }
 
+// SSHAccess is the ssh host-access entry: Enabled as for every entry, plus
+// whether the shell's ssh-agent is forwarded (CS-LNCH-247..255).
+type SSHAccess struct {
+	Enabled *bool `yaml:"enabled"`
+	// Agent is "forward" or "off" (CS-LNCH-247); unset follows Enabled for a
+	// terminal launch. json:"-": the WANTED forward is hashed on its own line
+	// (CS-LNCH-254), so the merged config's JSON form stays what it was
+	// before the key existed.
+	Agent *string `yaml:"agent" json:"-"`
+}
+
 // HostAccess groups the mountable host resources.
 type HostAccess struct {
-	SSH          HostAccessEntry `yaml:"ssh"`
+	SSH          SSHAccess       `yaml:"ssh"`
 	Git          HostAccessEntry `yaml:"git"`
 	DockerSocket HostAccessEntry `yaml:"dockerSocket"`
 	AWS          AWSAccess       `yaml:"aws"`

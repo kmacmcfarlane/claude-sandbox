@@ -141,6 +141,8 @@ var launchFlagSpecs = []launchFlagSpec{
 	{Name: "--git", Desc: "Mount ~/.gitconfig read-only into the container"},
 	{Name: "--host-access-git-enabled"},
 	{Name: "--ssh", Desc: "Mount ~/.ssh/ read-only into the container"},
+	{Name: "--ssh-agent", Desc: "Forward the shell's ssh-agent (with or without --ssh)"},
+	{Name: "--no-ssh-agent", Desc: "Do not forward the shell's ssh-agent"},
 	{Name: "--host-access-ssh-enabled"},
 	{Name: "--package-caches", Desc: "Keep go/npm/pip downloads in ~/.cache/claude-sandbox on the host"},
 	{Name: "--host-access-package-caches-enabled"},

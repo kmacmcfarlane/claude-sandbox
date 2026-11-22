@@ -148,7 +148,8 @@ func reserveContainer(env *Env, in launch.Inputs, wt worktreeChoice, ralph bool,
 	if in.NetworkWanted {
 		in.Network = launch.EnsureNetwork(env.Runner, env.Err)
 	}
-	reEnsured := false // CS-LNCH-190: the network is ensured again at most once
+	reEnsured := false    // CS-LNCH-190: the network is ensured again at most once
+	agentRetried := false // CS-LNCH-251: a create without the agent at most once
 
 	instance := in.Instance
 	var lost []string // nouns a create conflict proved taken
@@ -235,6 +236,18 @@ func reserveContainer(env *Env, in launch.Inputs, wt worktreeChoice, ralph bool,
 			// Not a name conflict, so not counted against maxCreateAttempts.
 			reEnsured = true
 			in.Network = launch.EnsureNetwork(env.Runner, env.Err)
+			continue
+		}
+		if !agentRetried && errors.As(err, &ce) && ce.BindSourceMissing(plan.SSHAgentSource) {
+			// CS-LNCH-251: the daemon runs elsewhere (Docker Desktop, colima,
+			// a remote context). Once, without the agent: the next Build
+			// drops the --mount and -e SSH_AUTH_SOCK, empties the evidence,
+			// drops "ssh-agent=" from the access label and records the
+			// outcome stooddown; the hash (the WANTED forward) is unchanged.
+			// Not a name conflict, so not counted against maxCreateAttempts.
+			agentRetried = true
+			fmt.Fprintln(env.Err, launch.SSHAgentRetryWarning(plan.SSHAgentSource))
+			in.SSHAgent.Outcome = launch.SSHAgentStoodDown
 			continue
 		}
 		if !errors.Is(err, launch.ErrNameConflict) {

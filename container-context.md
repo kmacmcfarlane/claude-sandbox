@@ -219,6 +219,11 @@ older `.claude-sandbox/agent/LSP_TOOLS.md`) tells you to run it, run the
   warning says which was skipped — so a launch from an unbridged sandbox
   normally does not bridge.
 - **Discord MCP server** — baked in at `/opt/claude-sandbox/mcp/discord-notify/dist/index.mjs`. Provides the `send_discord_notification` tool when `DISCORD_WEBHOOK_URL` is set in the env file (`.claude-sandbox/env`). Configured via `~/.mcp.json` — no per-project setup needed.
+- **The operator's ssh-agent may be forwarded.** With it, `SSH_AUTH_SOCK` is
+  `/run/claude-sandbox/ssh-agent.sock`; without it (no `SSH_AUTH_SOCK`), keys the host uses
+  only through its agent are unusable, so `ssh` or `git` over SSH answers `Permission
+  denied (publickey)` here although it works on the host: tell the operator the agent is
+  not forwarded (`hostAccess.ssh.agent`, `--ssh-agent`), never try to work around it.
 - **`wl-copy` writes the host clipboard; nothing reads it.** `/opt/claude-sandbox/bin/wl-copy`
   is a shim of the write-only host clipboard bridge, on by default (the launcher's
   `hostClipboard` key; `false` turns it off). When the bridge is on, the claude process and
