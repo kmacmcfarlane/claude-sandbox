@@ -105,6 +105,10 @@ type Mark struct {
 	WorktreeGenerated bool `json:"worktreeGenerated,omitempty"`
 	// Model is the launcher's --model, only when given on the command line.
 	Model string `json:"model,omitempty"`
+	// SSHAgentOff is an explicit ssh-agent off (a flag or the env var,
+	// CS-LNCH-255): every resume command replays it as --no-ssh-agent, which
+	// only narrows. An explicit forward is named in Unreplayed instead.
+	SSHAgentOff bool `json:"sshAgentOff,omitempty"`
 
 	// Replay holds the allowlisted claude flags given at launch, with their
 	// values (CS-TMUX-013, decision 49). Unreplayed names — never values —

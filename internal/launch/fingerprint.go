@@ -145,6 +145,13 @@ func (in *Inputs) configFingerprint(p *Plan, ha hostAccess, sharedPeerRegistry, 
 	if in.ClipboardWanted {
 		env.WriteString("hostClipboard=on\n")
 	}
+	// CS-LNCH-254: the WANTED ssh-agent forward, by the clipboard rule:
+	// whether it applies depends on the launcher's SSH_AUTH_SOCK, which is
+	// not hashed (CS-LNCH-181). Never the socket path. Off and ralph add
+	// nothing.
+	if in.SSHAgent.Want && !in.RalphMode {
+		env.WriteString("sshAgent=forward\n")
+	}
 	fmt.Fprintf(&env, "uid=%d gid=%d user=%s home=%s\n", in.HostUID, in.HostGID, in.HostUser, in.Home)
 	fmt.Fprintf(&env, "memory=%s\n", p.MemoryLimit)
 	// CS-LNCH-112: the APPLIED value (cascade.Config.OOMScoreAdj is json:"-"),

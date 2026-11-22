@@ -145,7 +145,7 @@ var claudeBoolean = map[string]bool{
 // or restore-owned / one-shot (--new, --branch, --detach, --attach, --join,
 // --ralph, --limit, --rebuild, --update, --no-update-check,
 // --no-session-check, --allow-config-drift), and are never named.
-var LauncherNamed = []string{"--dangerous", "--ssh", "--git", "--docker-socket", "--aws", "--package-caches"}
+var LauncherNamed = []string{"--dangerous", "--ssh", "--git", "--docker-socket", "--aws", "--package-caches", "--ssh-agent"}
 
 // EnvNamed is the launcher environment switches named when set non-empty
 // (plan 09 § A.1). CLAUDE_SANDBOX_WORKTREE is not: the worktree is replayed
@@ -157,6 +157,9 @@ var EnvNamed = []string{
 	"CLAUDE_SANDBOX_HOST_ACCESS_SSH_ENABLED", "CLAUDE_SANDBOX_HOST_ACCESS_GIT_ENABLED",
 	"CLAUDE_SANDBOX_HOST_ACCESS_DOCKER_SOCKET_ENABLED", "CLAUDE_SANDBOX_HOST_ACCESS_AWS_ENABLED",
 	"CLAUDE_SANDBOX_HOST_ACCESS_PACKAGE_CACHES_ENABLED",
+	// CS-LNCH-255: an explicit off is replayed (Mark.SSHAgentOff); the name
+	// tells a restore the forward was chosen by the shell.
+	"CLAUDE_SANDBOX_SSH_AGENT",
 }
 
 // LaunchRecord is what a launch records for a later restore.

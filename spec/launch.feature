@@ -3915,3 +3915,135 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
     And an attach or join, which creates nothing and runs no entrypoint, is
       not refused: the check runs where CS-LNCH-224's does, after the session
       decision, so the attach/join drift build never reaches it
+
+  # ---- the host's ssh-agent (CS-LNCH-247..255) ----
+  # Investigation series ssh-agent (02 § 2-3 with 06), operator answer 181 c:
+  # with hostAccess ssh on, keys the host uses only through its ssh-agent
+  # (passphrase-protected, hardware, agent-only keys) failed inside the
+  # sandbox with "Permission denied (publickey)". Terminal launches forward
+  # the shell's agent by default whenever ssh access is on, with a line on
+  # every launch naming the cost and the off switch. A session can then SIGN
+  # as the user with every loaded key (never read key material), hand the
+  # agent on to the hosts ~/.ssh/config's ForwardAgent names, and empty or
+  # lock the host agent (ssh-add -D / -x).
+
+  Scenario: CS-LNCH-247 ssh agent resolution
+    Given hostAccess.ssh.agent, CLAUDE_SANDBOX_SSH_AGENT, --ssh-agent and --no-ssh-agent
+    Then the value is the CLI flag, else the env var, else the key, else for a
+      terminal launch "forward" when ssh access resolves on, else "off"
+    And headless and ralph launches have no default: unset is "off"
+    And "forward", "1", "true", "yes" mean forward; "off", "0", "false", "no"
+      mean off, in any case, a falsy env var overriding the key (unlike
+      CLAUDE_SANDBOX_HOST_ACCESS_*_ENABLED); an empty value is unset
+    And any other value exits 2 before any image work, naming the variable or file
+    And "forward" forwards with or without the ~/.ssh mount (agent-only)
+    And the key is not in the merged config's JSON (json:"-")
+    And the source recorded for it is "flag", "env", "config" or "default"
+    # Deviations, named: --no-ssh-agent is the first negative host-access
+    # flag, and the default follows another key (hostAccess.ssh.enabled).
+
+  Scenario: CS-LNCH-248 The source is the launcher's SSH_AUTH_SOCK, checked once early
+    Given the agent resolves to "forward"
+    When the env files' winning SSH_AUTH_SOCK line (EnvFilesValue) assigns a value
+    Then nothing is checked, bound or set; the env value reaches the container
+      as written; outcome envfile; and one line says the forward was not
+      applied because <env file> sets SSH_AUTH_SOCK
+    And when no bind target in the launch's volumes covers that value (a
+      string check in Build), the line adds that the container cannot reach
+      it and names a mounts: entry as the fix
+    When the winning line is bare (the launcher's value passed through)
+    Then it is the shell source below, and the -e replaces it
+    # Unlike CS-LNCH-135's pass-through: a bare agent path names a host
+    # socket only the launcher's bind makes reachable.
+    Otherwise, once before image work and outside the launch lock, within one
+      1 s budget: the launcher's SSH_AUTH_SOCK, cleaned, must be absolute; its
+      symlinks are resolved and the target Lstats as a socket owned by the
+      invoking user, without "," or a control or bidi character (in a goroutine
+      reporting on a channel buffered to 1); then, with the time left, a
+      5-byte identities request must get a 5-byte header of type 12 (body never
+      read, no allocation by the length field, the fd closed on every path)
+    And any failure or overrun, an unset SSH_AUTH_SOCK included, is one
+      WARNING naming the off switch; outcome stooddown
+
+  Scenario: CS-LNCH-249 A source under a read-write bind is refused
+    Given a source that passed CS-LNCH-248
+    When its lexical or resolved path equals or lies under the host side of a
+      read-write -v entry of the launch's volumes
+    Then the forward stands down with one WARNING naming the entry; outcome stooddown
+    And the comparison is on strings only, in Build, after every bind is known
+    And read-only entries (~/.ssh) do not count
+    # Residual: the -v host sides are compared unresolved, so a mounts: entry
+    # spelled through a symlink can miss; the source is the operator's own
+    # variable, which a session cannot choose.
+
+  Scenario: CS-LNCH-250 Forward binds the checked socket at a fixed path
+    Given a source that passed CS-LNCH-248 and CS-LNCH-249
+    Then docker create gets "--mount type=bind,source=<resolved>,target=/run/claude-sandbox/ssh-agent.sock"
+      and "-e SSH_AUTH_SOCK=/run/claude-sandbox/ssh-agent.sock"
+    And label claude-sandbox.sshagent=forward:<source>, and "ssh-agent=<source>"
+      in CS-LNCH-223's access label
+    And one "SSH agent:" line names the reach and the off switch, naming
+      ForwardAgent only when ~/.ssh is mounted, and saying no key files or ssh
+      config are visible when it is not
+    And never -v and never the socket's parent directory
+    # The bind pins the inode: an agent that re-creates its socket leaves the
+    # container on a dead one until --restart.
+
+  Scenario: CS-LNCH-251 Covered target, macOS and a daemon elsewhere
+    When a cascade mount is at, above or below /run/claude-sandbox/ssh-agent.sock
+    Then the forward stands down with one WARNING
+    When the launcher runs on darwin
+    Then the forward stands down with one line naming Docker Desktop's
+      /run/host-services/ssh-auth.sock as a manual mounts: entry
+    When docker create fails with "bind source path does not exist" naming the agent source
+    Then the create is retried once (not counted as a name conflict) with the
+      --mount and "-e SSH_AUTH_SOCK" dropped, CLAUDE_SANDBOX_SSH_AGENT_SOURCE
+      emptied, "ssh-agent=" dropped from the access label and the outcome
+      stooddown (source kept), with one WARNING naming the cause and the off switch
+    And the hash is unchanged
+    # Residuals: a daemon elsewhere binding a different socket at that path;
+    # virtiofs mounting a dead socket; a source vanishing between create and
+    # start fails the start (CS-LNCH-096).
+
+  Scenario: CS-LNCH-252 A nested launch forwards only the outer's evidence
+    Given any launch
+    Then docker create gets "-e CLAUDE_SANDBOX_SSH_AGENT_SOURCE=<resolved>" when
+      bound, else "-e CLAUDE_SANDBOX_SSH_AGENT_SOURCE="
+    Given a cascade env file defines CLAUDE_SANDBOX_SSH_AGENT_SOURCE
+    Then the -e still wins and one WARNING names the key
+    Given the launcher runs inside a sandbox with the agent "forward"
+    Then it binds the evidence path, without a probe, only when its
+      SSH_AUTH_SOCK is /run/claude-sandbox/ssh-agent.sock and the evidence is non-empty
+    And otherwise one Note and nothing
+    # Residual: under an outer from a launcher before this key, an env file could
+    # have set both variables; bounded by the docker socket a nested launch holds.
+
+  Scenario: CS-LNCH-253 Ralph never gets the agent; headless only when asked
+    When the launch is ralph
+    Then nothing is forwarded whatever the key, and no hash line is added
+    When the launch is headless and the agent is "forward" by key, env or flag
+    Then it follows CS-LNCH-248..250, every line on stderr
+    When the launch is headless and the agent is unset
+    Then nothing is forwarded and nothing is printed
+
+  Scenario: CS-LNCH-254 The fingerprint hashes the wanted forward
+    Then the hash gains "sshAgent=forward" when the agent resolves to forward
+      for the launch kind, and nothing otherwise
+    And the source path, the --mount and the sshagent label are never hashed
+    And an attach or join to a container whose outcome is stooddown while
+      forward is wanted prints one Note with the --restart command
+    # Every existing --ssh container drifts once after the upgrade, as
+    # CS-LNCH-201 accepted for the clipboard.
+
+  Scenario: CS-LNCH-255 Restart and tmux restore keep the explicit choice
+    Given label claude-sandbox.sshagent=<outcome>:<source>
+    Then --restart passes --ssh-agent for a flag or env forward and
+      --no-ssh-agent for a flag or env off, whatever the outcome, with one line,
+      and re-resolves a config or default source; this launch's own
+      --ssh-agent / --no-ssh-agent wins
+    And a tmux restore of a pane whose mark has sshAgentOff replays
+      --no-ssh-agent; an explicit forward is named in unreplayed
+    And an attach's mark takes sshAgentOff from the label (off:flag, off:env)
+    And every printed resume command for such a session carries
+      --no-ssh-agent: tmuxpane.ResumeCommand and the picker form, the crash
+      hint, session-ends.jsonl entries and the restart failure block

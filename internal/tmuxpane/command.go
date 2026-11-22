@@ -51,6 +51,9 @@ func ResumePickerArgs(m Mark) []string {
 	if m.Model != "" {
 		w = append(w, "--model", m.Model)
 	}
+	if m.SSHAgentOff {
+		w = append(w, NoSSHAgentFlag) // CS-LNCH-255
+	}
 	return append(w, "--", "--resume")
 }
 
@@ -84,10 +87,14 @@ func commandLine(m Mark, args []string) string {
 	return strings.Join(w, " ")
 }
 
+// NoSSHAgentFlag is the launcher flag an explicit ssh-agent off replays as
+// (CS-LNCH-255).
+const NoSSHAgentFlag = "--no-ssh-agent"
+
 // ResumeArgs are the launcher arguments a restore resumes a mark's
 // conversation with (CS-TMUX-058; 10 § 4.4), unquoted:
 //
-//	--new --worktree=<w>|--no-worktree [--model <m>] -- --resume <id> [--name <n>] [<replay>…]
+//	--new --worktree=<w>|--no-worktree [--model <m>] [--no-ssh-agent] -- --resume <id> [--name <n>] [<replay>…]
 //
 // --resume comes first after "--", so no replayed token can hide the id from
 // GuardedResumeID's scan and the resume label is always set. nil when the
@@ -110,6 +117,9 @@ func ResumeArgs(m Mark) []string {
 	}
 	if m.Model != "" {
 		w = append(w, "--model", m.Model)
+	}
+	if m.SSHAgentOff {
+		w = append(w, NoSSHAgentFlag) // CS-LNCH-255
 	}
 	w = append(w, "--", "--resume", m.Conversation)
 	if m.Name != "" && m.NameSource == NameSourceUser {

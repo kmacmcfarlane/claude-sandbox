@@ -539,7 +539,7 @@ var _ = Describe("launch.Build", func() {
 				entry := cascade.HostAccessEntry{Enabled: yaml}
 				switch key {
 				case "ssh":
-					cfg.HostAccess.SSH = entry
+					cfg.HostAccess.SSH = cascade.SSHAccess{Enabled: yaml}
 					in.CLISSH = cli
 				case "git":
 					cfg.HostAccess.Git = entry

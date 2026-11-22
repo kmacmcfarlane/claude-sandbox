@@ -74,6 +74,9 @@ const (
 	// LabelAccess records the access options applied and their sources
 	// (CS-LNCH-223).
 	LabelAccess = launch.LabelAccess
+	// LabelSSHAgent records the ssh-agent forward's outcome and source
+	// (CS-LNCH-254).
+	LabelSSHAgent = launch.LabelSSHAgent
 )
 
 // ModeRalph marks a ralph loop container.
@@ -160,6 +163,9 @@ type Session struct {
 	// "none".
 	Access    string `json:"-"`
 	HasAccess bool   `json:"-"`
+	// SSHAgent is the claude-sandbox.sshagent label (CS-LNCH-254):
+	// "<outcome>:<source>", or "" for a container that predates it.
+	SSHAgent string `json:"-"`
 	// Mounts are the container's bind sources ({{.Mounts}} under --no-trunc,
 	// split on ","), read for the peers-root pin (CS-DIR-011). nil on an
 	// older row.
@@ -270,6 +276,7 @@ var psFormat = strings.Join([]string{
 	jsonLabel(LabelShadowDir), // CS-LNCH-197
 	jsonLabel(LabelOnHangup),  // CS-LNCH-206
 	jsonLabel(LabelAccess),    // CS-LNCH-223
+	jsonLabel(LabelSSHAgent),  // CS-LNCH-254
 	// CS-DIR-011: every bind source, comma-joined; last. docker prints a
 	// source raw, so a path holding a newline would have cut the row in two
 	// before this field was JSON.
@@ -493,8 +500,9 @@ func listAll(r execx.Runner, filter string, count bool) ([]Session, []Session, e
 			OnHangup: strings.TrimSpace(f[26]), // CS-LNCH-206
 			// CS-LNCH-223: "" only for a container created before the label
 			// (every launch writes it, "none" when nothing was applied).
-			Access: strings.TrimSpace(f[27]),
-			Mounts: launch.SplitMounts(f[28]),
+			Access:   strings.TrimSpace(f[27]),
+			SSHAgent: strings.TrimSpace(f[28]), // CS-LNCH-254
+			Mounts:   launch.SplitMounts(f[29]),
 		}
 		s.HasAccess = s.Access != ""
 		if why := rowProblem(s); why != "" {

@@ -546,6 +546,10 @@ func joinExistingSession(env *Env, projectDir string, f *launchFlags, cfg *casca
 		return true, nil // quit
 	}
 
+	// CS-LNCH-254: a forward that stood down cannot be added by an attach or
+	// a join.
+	sshAgentAttachNote(env, d.Target, f, cfg)
+
 	if d.Action == actionAttach {
 		warnModelMismatch(env, d.Target, model)
 		noteWorktree(env, d.Target, wt)
@@ -573,6 +577,29 @@ func joinExistingSession(env *Env, projectDir string, f *launchFlags, cfg *casca
 		term = &t
 	}
 	return true, joinInto(env, d.Target, projectDir, hostUser, model, cfg.DetachKeys, resolveDangerous(env, f, cfg), f, wt, term, lease)
+}
+
+// sshAgentAttachNote is the one Note of an attach or join to a container whose
+// ssh-agent forward stood down while this launcher wants it (CS-LNCH-254):
+// attach cannot add a bind, a restart can. Silent for a container that
+// predates the label.
+func sshAgentAttachNote(env *Env, s sessions.Session, f *launchFlags, cfg *cascade.Config) {
+	outcome, _, ok := launch.ParseSSHAgentLabel(s.SSHAgent)
+	if !ok || outcome != launch.SSHAgentStoodDown {
+		return
+	}
+	want, err := launch.ResolveSSHAgent(f.SSHAgent, env.Getenv, cfg, "", launch.SSHEnabled(f.SSH, env.Getenv, cfg), false, false)
+	if err != nil || !want.Want {
+		return
+	}
+	_, _, _, home := hostIdentity(env.Getenv)
+	fmt.Fprintf(env.Err, "Note: '%s' started without the ssh-agent forward (it stood down at its launch), and an attach or join cannot add it. To get it, restart the session: %s\n",
+		sessionLabel(s), restartCommand(s.Project, home, s.Instance))
+}
+
+// restartCommand is attachCommand's --restart form (CS-LNCH-254).
+func restartCommand(projectDir, home, instance string) string {
+	return strings.TrimSuffix(attachCommand(projectDir, home, instance), "--attach="+instance) + "--restart=" + instance
 }
 
 // terminalNote prints one stderr Note before an attach when the container's
@@ -696,6 +723,7 @@ func wouldBeFingerprintNet(env *Env, projectDir string, f *launchFlags, cfg *cas
 		netName = launch.NetworkName
 	}
 	uid, gid, uname, home := hostIdentity(env.Getenv)
+	driftAgent, _ := launch.ResolveSSHAgent(f.SSHAgent, env.Getenv, cfg, "", launch.SSHEnabled(f.SSH, env.Getenv, cfg), false, f.Ralph)
 	var peerRoot *launch.PeerRootChoice
 	if target != nil {
 		peerRoot = &launch.PeerRootChoice{Root: launch.DriftPeerRoot(home, target.PeerRoot, target.Mounts)}
@@ -727,7 +755,10 @@ func wouldBeFingerprintNet(env *Env, projectDir string, f *launchFlags, cfg *cas
 		// CS-LNCH-201: the wanted bridge, as the launch hashes it.
 		ClipboardWanted: launch.ClipboardWanted(env.Getenv, cfg, false, f.Ralph),
 		ClipboardQuiet:  true,
-		Out:             io.Discard, Err: io.Discard,
+		// CS-LNCH-254: the wanted forward, as the launch hashes it; nothing
+		// is resolved or probed.
+		SSHAgent: launch.SSHAgentState{SSHAgentChoice: driftAgent},
+		Out:      io.Discard, Err: io.Discard,
 	})
 	if err != nil {
 		// Without a comparable hash, confirmDrift reports drift (a prompt, or

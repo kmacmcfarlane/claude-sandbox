@@ -9,7 +9,7 @@ import (
 )
 
 // Fields is the number of fields of one discovery row.
-const Fields = 29
+const Fields = 30
 
 // Field indexes of a discovery row, in the format's order.
 const (
@@ -41,6 +41,7 @@ const (
 	ShadowDir
 	OnHangup
 	Access
+	SSHAgent
 	Mounts
 )
 

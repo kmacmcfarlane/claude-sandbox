@@ -408,6 +408,7 @@ func (f *launchFlags) launcherGiven() []string {
 	}{
 		{on(f.SSH), "--ssh"}, {on(f.Git), "--git"}, {on(f.DockerSocket), "--docker-socket"},
 		{on(f.AWS), "--aws"}, {on(f.PackageCaches), "--package-caches"},
+		{on(f.SSHAgent), "--ssh-agent"}, // CS-LNCH-255: a widening forward is named
 	} {
 		if x.set {
 			n = append(n, x.name)
@@ -447,7 +448,16 @@ func newContainerMark(plan *launch.Plan, gitRoot string, rec tmuxpane.LaunchReco
 		ConfigDir: plan.ConfigDir, ConfigDirEnv: &cde, RegistryDir: plan.RegistryDir,
 		Worktree: plan.Worktree, Model: rec.Model,
 		Replay: rec.Replay, Unreplayed: rec.Unreplayed,
+		SSHAgentOff: explicitAgentOff(plan.SSHAgent),
 	}}
+}
+
+// explicitAgentOff reads an explicit ssh-agent off from a
+// claude-sandbox.sshagent label (off:flag, off:env), which a restore replays
+// as --no-ssh-agent (CS-LNCH-255).
+func explicitAgentOff(label string) bool {
+	outcome, src, ok := launch.ParseSSHAgentLabel(label)
+	return ok && outcome == launch.SSHAgentOff && (src == launch.AccessFlag || src == launch.AccessEnv)
 }
 
 // fullID is a 64-hex container id, "" for anything else (plan 07 § 1).
@@ -499,6 +509,8 @@ func attachMark(s sessions.Session, home, gitRoot string) *paneMark {
 		}
 		m.Unreplayed = unreplayed
 	}
+	// CS-LNCH-255: an explicit off, from the label.
+	m.SSHAgentOff = explicitAgentOff(s.SSHAgent)
 	// CS-TMUX-075: the container's resume label is the conversation a crash
 	// falls back to.
 	return &paneMark{next: m, guardedResume: s.Resume}
@@ -518,5 +530,7 @@ func joinMark(s sessions.Session, home string, wt worktreeChoice, rec tmuxpane.L
 	m.WorktreeGenerated = wt.Enabled && wt.Name == ""
 	m.FlagsUnknown = false
 	m.Model, m.Replay, m.Unreplayed = rec.Model, rec.Replay, rec.Unreplayed
+	// CS-LNCH-255: the join runs in the container, whose forward it shares.
+	m.SSHAgentOff = explicitAgentOff(s.SSHAgent)
 	return &paneMark{next: m, resuming: resuming, name: rec.Name}
 }
