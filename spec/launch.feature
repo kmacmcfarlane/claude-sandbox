@@ -3599,18 +3599,22 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       ralph, a restart
     Then it carries the label claude-sandbox.access listing each access option the launch
       applied with the source that turned it on, in the order dangerous, ssh, git,
-      docker-socket, aws, package-caches, e.g. "ssh=flag,package-caches=config"; "none"
+      docker-socket, aws, package-caches, ssh-agent, e.g. "ssh=flag,package-caches=config"; "none"
       when none applied (docker renders an absent label as "", the mark of a container
       created before it)
     And the source comes from the launch's own resolution: a host-access option's flag,
       else a truthy CLAUDE_SANDBOX_HOST_ACCESS_*_ENABLED ("1", "true", "yes"), else the
       config; dangerous mode's --dangerous, else a truthy CLAUDE_SANDBOX_DANGEROUS, else
       the config — so a falsy switch is never "env"
+    And ssh-agent (CS-LNCH-250) is listed only when the forward was bound, with
+      the ssh-agent source: "flag", "env", "config" or "default"; ParseAccess
+      drops a "default" entry, so a restart carries nothing from it (the
+      sshagent label carries the forward, CS-LNCH-255)
     And the label is written after the fingerprint and never hashed: it is a per-launch
       record, not configuration
-    And discovery reads it as the JSON field just before {{json .Mounts}} (Session.Access),
-      in the format's exact field count (CS-SESS-118); an empty value is a container created
-      before the label
+    And discovery reads it as a JSON field (Session.Access), followed by the sshagent label
+      (CS-LNCH-254), which is now the field just before {{json .Mounts}}, in the format's
+      exact field count (CS-SESS-118); an empty value is a container created before the label
     And a restart reads only it to carry access options over (CS-SESS-107)
 
   # ---- label values (discovery field injection) ----
@@ -3938,7 +3942,9 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
     And any other value exits 2 before any image work, naming the variable or file
     And "forward" forwards with or without the ~/.ssh mount (agent-only)
     And the key is not in the merged config's JSON (json:"-")
-    And the source recorded for it is "flag", "env", "config" or "default"
+    And the source recorded for it is "flag", "env", "config" or "default";
+      a ralph launch records "forced" (off whatever was given), never read as
+      an explicit off
     # Deviations, named: --no-ssh-agent is the first negative host-access
     # flag, and the default follows another key (hostAccess.ssh.enabled).
 
@@ -3950,7 +3956,8 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       applied because <env file> sets SSH_AUTH_SOCK
     And when no bind target in the launch's volumes covers that value (a
       string check in Build), the line adds that the container cannot reach
-      it and names a mounts: entry as the fix
+      it and names a mounts: entry as the fix; an empty value (SSH_AUTH_SOCK=)
+      names no path and gets no such clause
     When the winning line is bare (the launcher's value passed through)
     Then it is the shell source below, and the -e replaces it
     # Unlike CS-LNCH-135's pass-through: a bare agent path names a host
@@ -3959,11 +3966,16 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       1 s budget: the launcher's SSH_AUTH_SOCK, cleaned, must be absolute; its
       symlinks are resolved and the target Lstats as a socket owned by the
       invoking user, without "," or a control or bidi character (in a goroutine
-      reporting on a channel buffered to 1); then, with the time left, a
+      reporting on a channel buffered to 1; a '"' is refused too, which docker's
+      --mount CSV parse fails on, and so is the nested evidence path); then, with the time left, a
       5-byte identities request must get a 5-byte header of type 12 (body never
       read, no allocation by the length field, the fd closed on every path)
-    And any failure or overrun, an unset SSH_AUTH_SOCK included, is one
+    And any failure or overrun of a SET SSH_AUTH_SOCK (relative, dead or stale,
+      not a socket, not the user's, a refused character, the time budget) is one
       WARNING naming the off switch; outcome stooddown
+    And an unset or empty SSH_AUTH_SOCK is one WARNING only when the forward was
+      asked for (flag, env or config forward); under the default (ssh on) it
+      prints nothing, outcome stooddown, label stooddown:default
 
   Scenario: CS-LNCH-249 A source under a read-write bind is refused
     Given a source that passed CS-LNCH-248
@@ -4021,6 +4033,8 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
   Scenario: CS-LNCH-253 Ralph never gets the agent; headless only when asked
     When the launch is ralph
     Then nothing is forwarded whatever the key, and no hash line is added
+    And its label is off:forced, so neither a restart nor a pane mark reads it
+      as an explicit off
     When the launch is headless and the agent is "forward" by key, env or flag
     Then it follows CS-LNCH-248..250, every line on stderr
     When the launch is headless and the agent is unset
@@ -4031,7 +4045,9 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       for the launch kind, and nothing otherwise
     And the source path, the --mount and the sshagent label are never hashed
     And an attach or join to a container whose outcome is stooddown while
-      forward is wanted prints one Note with the --restart command
+      forward is wanted prints one Note with the --restart command, not on
+      darwin and not when the launcher's SSH_AUTH_SOCK is unset or empty (a
+      restart from there could not forward either)
     # Every existing --ssh container drifts once after the upgrade, as
     # CS-LNCH-201 accepted for the clipboard.
 

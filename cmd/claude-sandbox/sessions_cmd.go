@@ -588,6 +588,14 @@ func sshAgentAttachNote(env *Env, s sessions.Session, f *launchFlags, cfg *casca
 	if !ok || outcome != launch.SSHAgentStoodDown {
 		return
 	}
+	// A restart from here could not forward either: macOS stands down, and
+	// a shell without an agent has nothing to forward.
+	if env.goos() == "darwin" {
+		return
+	}
+	if v, _ := env.lookupEnv(launch.SSHAuthSock); v == "" {
+		return
+	}
 	want, err := launch.ResolveSSHAgent(f.SSHAgent, env.Getenv, cfg, "", launch.SSHEnabled(f.SSH, env.Getenv, cfg), false, false)
 	if err != nil || !want.Want {
 		return

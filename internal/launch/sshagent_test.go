@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,11 +26,11 @@ import (
 // fakeAgent listens at path and answers every connection's first 5 bytes
 // with a 5-byte header of type reply (12 = identities answer; 0 = never
 // answer). It returns how many requests it read.
-func fakeAgent(path string, reply byte) *int {
+func fakeAgent(path string, reply byte) *atomic.Int32 {
 	l, err := net.Listen("unix", path)
 	Expect(err).NotTo(HaveOccurred())
 	DeferCleanup(l.Close)
-	n := new(int)
+	n := new(atomic.Int32)
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -42,7 +43,7 @@ func fakeAgent(path string, reply byte) *int {
 				if _, err := c.Read(req[:]); err != nil {
 					return
 				}
-				*n++
+				n.Add(1)
 				if reply == 0 {
 					time.Sleep(3 * time.Second)
 					return
@@ -107,7 +108,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 		return "<absent>"
 	}
 	agents := 0
-	agentAt := func() (string, *int) {
+	agentAt := func() (string, *atomic.Int32) {
 		agents++
 		sock := filepath.Join(base, "agent"+strconv.Itoa(agents)+".sock")
 		return sock, fakeAgent(sock, 12)
@@ -129,7 +130,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			Expect(resolve(nil, &cascade.Config{}, true, false, false)).To(Equal(launch.SSHAgentChoice{Want: true, Source: "default"}))
 			Expect(resolve(nil, &cascade.Config{}, false, false, false)).To(Equal(launch.SSHAgentChoice{Want: false, Source: "default"}))
 			Expect(resolve(nil, nil, true, true, false).Want).To(BeFalse(), "headless: unset is off")
-			Expect(resolve(nil, nil, true, false, true).Want).To(BeFalse(), "ralph")
+			Expect(resolve(nil, nil, true, false, true)).To(Equal(launch.SSHAgentChoice{Want: false, Source: "forced"}), "ralph")
 		})
 
 		It("CS-LNCH-247: flag > env > key, a falsy env overriding the key; forward without ssh is agent-only", func() {
@@ -146,7 +147,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			Expect(resolve(&f, agentCfg("forward"), true, false, false)).To(Equal(launch.SSHAgentChoice{Want: false, Source: "flag"}))
 			env[launch.SSHAgentEnv] = "0"
 			Expect(resolve(&t, nil, false, false, false)).To(Equal(launch.SSHAgentChoice{Want: true, Source: "flag"}))
-			Expect(resolve(&t, nil, false, false, true).Want).To(BeFalse(), "ralph never, even on the flag")
+			Expect(resolve(&t, nil, false, false, true)).To(Equal(launch.SSHAgentChoice{Want: false, Source: "forced"}), "ralph never, even on the flag")
 			env[launch.SSHAgentEnv] = ""
 			Expect(resolve(nil, nil, true, false, false).Source).To(Equal("default"), "empty is unset")
 		})
@@ -186,7 +187,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			st := check(want, ef)
 			Expect(st.Outcome).To(Equal(launch.SSHAgentEnvFile))
 			Expect(st.EnvFile).To(Equal("/p/.claude-sandbox/env"))
-			Expect(*n).To(Equal(0), "no probe")
+			Expect(n.Load()).To(Equal(int32(0)), "no probe")
 			in := inputs()
 			in.SSHAgent = st
 			in.Env = []cascade.EnvFile{ef}
@@ -213,7 +214,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			st := check(want, cascade.EnvFile{Path: "/p/env", Content: []byte("SSH_AUTH_SOCK\n")})
 			Expect(st.Outcome).To(BeEmpty())
 			Expect(st.Resolved).To(Equal(sock))
-			Expect(*n).To(Equal(1))
+			Expect(n.Load()).To(Equal(int32(1)))
 		})
 
 		It("CS-LNCH-248: a symlink resolves to the socket; one identities request, the body never read", func() {
@@ -225,7 +226,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			Expect(st.Outcome).To(BeEmpty())
 			Expect(st.Lexical).To(Equal(link))
 			Expect(st.Resolved).To(Equal(sock))
-			Expect(*n).To(Equal(1))
+			Expect(n.Load()).To(Equal(int32(1)))
 			Expect(errw.String()).To(BeEmpty())
 		})
 
@@ -239,7 +240,6 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 				Expect(errw.String()).To(ContainSubstring(why))
 				Expect(errw.String()).To(ContainSubstring("hostAccess.ssh.agent: off, --no-ssh-agent or CLAUDE_SANDBOX_SSH_AGENT=0"))
 			},
-			Entry("unset", func() string { return "" }, "SSH_AUTH_SOCK is not set"),
 			Entry("relative", func() string { return "agent.sock" }, "not an absolute path"),
 			Entry("dangling", func() string { return filepath.Join(base, "gone") }, "no such file"),
 			Entry("not a socket", func() string { p := filepath.Join(base, "file"); touch(p, ""); return p }, "is not a socket"),
@@ -262,6 +262,48 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 				return p
 			}, "did not answer"),
 		)
+
+		It("CS-LNCH-248: unset or empty under the default is silent; asked for, one WARNING", func() {
+			for _, v := range []string{"", "-"} {
+				if v == "-" {
+					env["SSH_AUTH_SOCK"] = ""
+				}
+				st := check(want)
+				Expect(st.Outcome).To(Equal(launch.SSHAgentStoodDown))
+				Expect(errw.String()).To(BeEmpty())
+			}
+			for _, src := range []string{"flag", "env", "config"} {
+				errw.Reset()
+				st := check(launch.SSHAgentChoice{Want: true, Source: src})
+				Expect(st.Outcome).To(Equal(launch.SSHAgentStoodDown), src)
+				Expect(strings.Count(errw.String(), "\n")).To(Equal(1), src)
+				Expect(errw.String()).To(ContainSubstring("WARNING: SSH agent not forwarded: SSH_AUTH_SOCK is not set"), src)
+			}
+		})
+
+		It("CS-LNCH-248: a double quote is refused, the nested evidence too", func() {
+			p := filepath.Join(base, `q"a.sock`)
+			fakeAgent(p, 12)
+			env["SSH_AUTH_SOCK"] = p
+			Expect(check(want).Outcome).To(Equal(launch.SSHAgentStoodDown))
+			Expect(errw.String()).To(ContainSubstring("a double quote"))
+			errw.Reset()
+			env["CLAUDE_SANDBOX_PROJECT_DIR"] = "/outer"
+			env["SSH_AUTH_SOCK"] = launch.SSHAgentTarget
+			env[launch.SSHAgentSourceEnv] = `/run/user/1000/a"b`
+			Expect(check(want).Outcome).To(Equal(launch.SSHAgentStoodDown))
+		})
+
+		It("CS-LNCH-248: an empty env-file value gets no cannot-reach clause", func() {
+			ef := cascade.EnvFile{Path: "/p/env", Content: []byte("SSH_AUTH_SOCK=\n")}
+			st := check(want, ef)
+			Expect(st.Outcome).To(Equal(launch.SSHAgentEnvFile))
+			in := inputs()
+			in.SSHAgent, in.Env = st, []cascade.EnvFile{ef}
+			build(in)
+			Expect(out.String()).To(ContainSubstring("SSH agent: not forwarded, because /p/env sets SSH_AUTH_SOCK."))
+			Expect(out.String()).NotTo(ContainSubstring("cannot reach"))
+		})
 
 		It("CS-LNCH-248: a socket owned by someone else stands down", func() {
 			sock, _ := agentAt()
@@ -380,7 +422,7 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			env["SSH_AUTH_SOCK"] = sock
 			st := launch.CheckSSHAgent(want, launch.SSHAgentCheck{LookupEnv: lookup, GOOS: "darwin", Err: errw})
 			Expect(st.Outcome).To(Equal(launch.SSHAgentStoodDown))
-			Expect(*n).To(Equal(0))
+			Expect(n.Load()).To(Equal(int32(0)))
 			Expect(strings.Count(errw.String(), "\n")).To(Equal(1))
 			Expect(errw.String()).To(ContainSubstring("/run/host-services/ssh-auth.sock"))
 			Expect(errw.String()).To(ContainSubstring("mounts: entry"))
@@ -433,10 +475,11 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 			DeferCleanup(launch.CaptureFingerprintText(func(s string) { texts = append(texts, s) }))
 			in, _ := forwarded()
 			in.RalphMode = true
-			in.SSHAgent.Want = false // ResolveSSHAgent's answer for ralph
+			in.SSHAgent.SSHAgentChoice = launch.SSHAgentChoice{Want: false, Source: launch.SSHAgentForced} // ResolveSSHAgent's answer for ralph
 			in.SSHAgent.Outcome = launch.SSHAgentOff
 			p, args := build(in)
 			Expect(p.SSHAgentSource).To(BeEmpty())
+			Expect(label(args, launch.LabelSSHAgent)).To(Equal("off:forced"))
 			Expect(argPairs(args, "--mount")).To(BeEmpty())
 			Expect(strings.Join(texts, "")).NotTo(ContainSubstring("sshAgent"))
 		})
@@ -462,6 +505,8 @@ var _ = Describe("the ssh-agent forward (launcher side)", func() {
 		It("CS-LNCH-254: the label parses back; unknown values do not", func() {
 			o, s, ok := launch.ParseSSHAgentLabel("off:env")
 			Expect([]any{o, s, ok}).To(Equal([]any{"off", "env", true}))
+			_, _, ok = launch.ParseSSHAgentLabel("off:forced")
+			Expect(ok).To(BeTrue())
 			for _, bad := range []string{"", "forward", "maybe:flag", "forward:shell"} {
 				_, _, ok := launch.ParseSSHAgentLabel(bad)
 				Expect(ok).To(BeFalse(), bad)

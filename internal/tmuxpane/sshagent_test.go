@@ -53,5 +53,14 @@ var _ = Describe("the ssh-agent choice in resume commands (CS-LNCH-255)", func()
 		Expect(r.Unreplayed).To(ContainElements("--ssh-agent", "CLAUDE_SANDBOX_SSH_AGENT"))
 		_, unreplayed := tmuxpane.FromLabel(r.LabelValue())
 		Expect(unreplayed).To(ContainElement("--ssh-agent"))
+		for _, v := range []string{"0", "off", "no"} {
+			r = tmuxpane.Record(nil, "", nil, func(k string) string {
+				if k == "CLAUDE_SANDBOX_SSH_AGENT" {
+					return v
+				}
+				return ""
+			})
+			Expect(r.Unreplayed).NotTo(ContainElement("CLAUDE_SANDBOX_SSH_AGENT"), v)
+		}
 	})
 })

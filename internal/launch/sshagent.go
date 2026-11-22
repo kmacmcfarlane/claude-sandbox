@@ -62,6 +62,11 @@ const (
 // SSHAgentDefault is the label's source when no flag, env or key decided.
 const SSHAgentDefault = "default"
 
+// SSHAgentForced is the label's source of a launch kind that never forwards
+// (ralph, CS-LNCH-253): off whatever was given, so a restart or a pane mark
+// never reads it as an explicit off.
+const SSHAgentForced = "forced"
+
 // SSHAgentBudget bounds the early check: resolution plus probe.
 var SSHAgentBudget = time.Second
 
@@ -132,7 +137,8 @@ func ResolveSSHAgent(cli *bool, getenv func(string) string, cfg *cascade.Config,
 		}
 	}
 	if ralph {
-		c.Want = false // CS-LNCH-253
+		// CS-LNCH-253: forced off, whatever was given.
+		c = SSHAgentChoice{Want: false, Source: SSHAgentForced}
 	}
 	return c, nil
 }
@@ -216,6 +222,12 @@ func CheckSSHAgent(c SSHAgentChoice, o SSHAgentCheck) SSHAgentState {
 	}
 	raw := getenv(SSHAuthSock)
 	if raw == "" {
+		if c.Source == SSHAgentDefault {
+			// CS-LNCH-248: a default forward with no agent in this shell is
+			// not news: silent, still stooddown.
+			st.Outcome = SSHAgentStoodDown
+			return st
+		}
 		return standDown("%s is not set in this shell", SSHAuthSock)
 	}
 	lexical := filepath.Clean(raw)
@@ -288,6 +300,9 @@ func sshAgentPathProblem(p string) string {
 	if strings.Contains(p, ",") {
 		return "a comma, which --mount splits on"
 	}
+	if strings.Contains(p, `"`) {
+		return "a double quote, which --mount's CSV parse refuses"
+	}
 	for _, r := range p {
 		if unicode.IsControl(r) || isBidiControl(r) {
 			return "a control or bidi character"
@@ -354,7 +369,7 @@ func ParseSSHAgentLabel(v string) (outcome, source string, ok bool) {
 		return "", "", false
 	}
 	switch source {
-	case AccessFlag, AccessEnv, AccessConfig, SSHAgentDefault:
+	case AccessFlag, AccessEnv, AccessConfig, SSHAgentDefault, SSHAgentForced:
 	default:
 		return "", "", false
 	}
@@ -401,7 +416,8 @@ func (in *Inputs) assembleSSHAgent(p *Plan, sshMounted bool) {
 		// CS-LNCH-248: the env value reaches the container as written.
 		if in.Out != nil {
 			line := "SSH agent: not forwarded, because " + st.EnvFile + " sets " + SSHAuthSock + "."
-			if v := st.EnvValue; v == "" || !filepath.IsAbs(v) || !underAnyMount(p.Volumes, v) {
+			// An empty value names no path: nothing to reach.
+			if v := st.EnvValue; v != "" && (!filepath.IsAbs(v) || !underAnyMount(p.Volumes, v)) {
 				line += " The container cannot reach " + v + "; mount it with a mounts: entry."
 			}
 			fmt.Fprintln(in.Out, line)

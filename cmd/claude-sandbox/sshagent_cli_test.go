@@ -130,10 +130,16 @@ var _ = Describe("the ssh-agent forward (CLI, CS-LNCH-247..255)", func() {
 		}
 	})
 
-	It("CS-LNCH-248: with ssh on and no SSH_AUTH_SOCK, one WARNING, the launch goes on, stooddown", func() {
+	It("CS-LNCH-248: with ssh on and no SSH_AUTH_SOCK the default prints nothing; asked for, one WARNING", func() {
 		Expect(f.run("--ssh", "--new")).To(Equal(0), f.errw.String())
-		Expect(strings.Count(f.errw.String(), "WARNING: SSH agent not forwarded: SSH_AUTH_SOCK is not set")).To(Equal(1))
+		Expect(f.errw.String()).NotTo(ContainSubstring("SSH agent"))
+		Expect(f.out.String()).NotTo(ContainSubstring("SSH agent"))
 		Expect(labelsOf(f.launched().Args)[launch.LabelSSHAgent]).To(Equal("stooddown:default"))
+
+		g := newCLIFixture()
+		Expect(g.run("--ssh-agent", "--new")).To(Equal(0), g.errw.String())
+		Expect(strings.Count(g.errw.String(), "WARNING: SSH agent not forwarded: SSH_AUTH_SOCK is not set")).To(Equal(1))
+		Expect(labelsOf(g.launched().Args)[launch.LabelSSHAgent]).To(Equal("stooddown:flag"))
 	})
 
 	It("CS-LNCH-251: a create refused for a missing bind source is retried once without the agent; the hash is unchanged", func() {
@@ -203,6 +209,16 @@ var _ = Describe("the ssh-agent forward (CLI, CS-LNCH-247..255)", func() {
 		f.fake.On("docker top", "PID  COMMAND\n1  claude\n", nil)
 		f.fake.OnFunc("docker ps", func(execx.Cmd) (string, error) { return cur + "\n", nil })
 		cur = row("stooddown:default")
+		// No agent in this shell: a restart could not forward either.
+		Expect(f.run("--attach=otter", "--allow-config-drift")).To(Equal(0), f.errw.String())
+		Expect(f.errw.String()).NotTo(ContainSubstring("ssh-agent forward"))
+		f.envmap["SSH_AUTH_SOCK"] = "/run/user/1000/gcr/ssh"
+		f.env.GOOS = "darwin"
+		f.errw.Reset()
+		Expect(f.run("--attach=otter", "--allow-config-drift")).To(Equal(0), f.errw.String())
+		Expect(f.errw.String()).NotTo(ContainSubstring("ssh-agent forward"), "darwin")
+		f.env.GOOS = "linux"
+		f.errw.Reset()
 		Expect(f.run("--attach=otter", "--allow-config-drift")).To(Equal(0), f.errw.String())
 		Expect(strings.Count(f.errw.String(), "Note: 'otter' started without the ssh-agent forward")).To(Equal(1))
 		Expect(f.errw.String()).To(ContainSubstring("claude-sandbox --restart=otter"))
@@ -250,7 +266,7 @@ var _ = Describe("the ssh-agent forward (CLI, CS-LNCH-247..255)", func() {
 			for label, want := range map[string]string{
 				"forward:flag": "--ssh-agent", "stooddown:env": "--ssh-agent",
 				"off:flag": "--no-ssh-agent", "off:env": "--no-ssh-agent",
-				"forward:config": "", "off:default": "", "": "",
+				"forward:config": "", "off:default": "", "off:forced": "", "": "",
 			} {
 				lf := &launchFlags{}
 				c, ok := carrySSHAgent(lf, sessions.Session{SSHAgent: label})
@@ -284,6 +300,8 @@ var _ = Describe("the ssh-agent forward (CLI, CS-LNCH-247..255)", func() {
 			Expect(attachMark(s, "/h", "").next.SSHAgentOff).To(BeTrue())
 			s.SSHAgent = "off:config"
 			Expect(attachMark(s, "/h", "").next.SSHAgentOff).To(BeFalse())
+			s.SSHAgent = "off:forced" // ralph: never an explicit off
+			Expect(attachMark(s, "/h", "").next.SSHAgentOff).To(BeFalse())
 			s.SSHAgent = "off:flag"
 			Expect(joinMark(s, "/h", worktreeChoice{}, tmuxpane.LaunchRecord{}, time.Now(), "").next.SSHAgentOff).To(BeTrue())
 		})
@@ -297,6 +315,8 @@ var _ = Describe("the ssh-agent forward (CLI, CS-LNCH-247..255)", func() {
 			Expect(rec2.Unreplayed).To(ContainElement("--ssh-agent"))
 			f.envmap["CLAUDE_SANDBOX_SSH_AGENT"] = "forward"
 			Expect(launchRecord(f.env, &launchFlags{}).Unreplayed).To(ContainElement("CLAUDE_SANDBOX_SSH_AGENT"))
+			f.envmap["CLAUDE_SANDBOX_SSH_AGENT"] = "0"
+			Expect(launchRecord(f.env, &launchFlags{}).Unreplayed).NotTo(ContainElement("CLAUDE_SANDBOX_SSH_AGENT"), "an off is replayed, not named")
 		})
 	})
 })
