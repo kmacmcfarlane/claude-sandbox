@@ -525,6 +525,28 @@ helper's last check and its `docker stop` is not seen. Pressing the detach keys 
 2 seconds before closing the tab reads as a hang-up. Spec: `spec/launch.feature`
 CS-LNCH-206..210 and CS-LNCH-212.
 
+### A session pressed ctrl+z and is stuck
+
+`ctrl+z` makes Claude Code pause itself and its child processes, expecting a shell to resume
+them with `fg`. A sandbox has no shell for that, so the session freezes and `fg`, `ctrl+c` and
+`ctrl+_` do nothing. This applies to terminal sessions (new, attached, joined), not to headless
+or ralph. To recover, from a second terminal on the host, find the container
+(`claude-sandbox sessions` in the project directory, the CONTAINER column) and resume every
+process in it:
+
+```bash
+docker exec <container> sh -c 'for p in /proc/[0-9]*; do kill -s CONT "${p#/proc/}" 2>/dev/null; done'
+```
+
+Then press `ctrl+l` in the stuck terminal to redraw. Without a second terminal: press the detach
+keys (default `ctrl-q` `ctrl-q`), run the command above, then `claude-sandbox --attach=<noun>`.
+
+`docker kill --signal CONT <container>` alone is not enough: it reaches only the container's
+first process, not a joined session or the paused child processes. A `ctrl+c` pressed while
+paused is delivered on resume; ignore a "press ctrl+c again to exit" prompt. Closing the tab
+while paused ends the session as above, but the stop waits its full 30 seconds and then the
+container is killed.
+
 ### Starting detached
 
 `--detach` starts a new session with no terminal attached — from an IDE, a script or a unit
