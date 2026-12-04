@@ -542,16 +542,17 @@ Claude Code redraws when it resumes; if the screen stays wrong, press `ctrl+l` i
 Without a second terminal, for a session you launched or attached to: press the detach keys
 (default `ctrl-q` `ctrl-q`), run the command above, then `claude-sandbox --attach=<noun>` (the
 INSTANCE column). A joined session needs the second terminal: detaching a joined session loses
-it (see the detach keys above).
+it (see [Detaching](#detaching)).
 
 `docker kill --signal CONT <container>` is not enough: the container's init passes it on to the
 main session's Claude Code process only, not to a joined session or the paused child processes.
 Keys pressed while paused are not lost: text typed then may reach Claude Code when it resumes (a
 typed `fg` and Enter may be sent as a prompt), and a `ctrl+c` may interrupt or end the session.
 Type nothing in that terminal until it is resumed. Closing the tab while paused is not a clean
-way out: with End on hang-up on, the stop may wait its full 30 seconds and then kill the
-container, because a paused Claude Code cannot exit. Resume it first. With End on hang-up off,
-the container stays paused and the steps above still recover it.
+way out: with `endOnHangup` on (the default, [When the terminal closes](#when-the-terminal-closes)),
+the stop may wait its full 30 seconds and then kill the container, because a paused Claude Code
+cannot exit. Resume it first. With `endOnHangup: false`, the container stays paused and the steps
+above still recover it.
 
 ### Starting detached
 
