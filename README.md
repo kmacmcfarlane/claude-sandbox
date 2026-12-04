@@ -525,27 +525,33 @@ helper's last check and its `docker stop` is not seen. Pressing the detach keys 
 2 seconds before closing the tab reads as a hang-up. Spec: `spec/launch.feature`
 CS-LNCH-206..210 and CS-LNCH-212.
 
-### A session pressed ctrl+z and is stuck
+### ctrl+z left a session stuck
 
-`ctrl+z` makes Claude Code pause itself and its child processes, expecting a shell to resume
-them with `fg`. A sandbox has no shell for that, so the session freezes and `fg`, `ctrl+c` and
-`ctrl+_` do nothing. This applies to terminal sessions (new, attached, joined), not to headless
-or ralph. To recover, from a second terminal on the host, find the container
-(`claude-sandbox sessions` in the project directory, the CONTAINER column) and resume every
-process in it:
+`ctrl+z` makes Claude Code pause itself and the child processes in its process group, expecting
+a shell to resume them with `fg`. A sandbox has no shell for that, so the session freezes: `fg`
+is echoed as text and `ctrl+c` and `ctrl+_` seem to do nothing. This applies to terminal
+sessions (new, attached, joined), not to headless or ralph. To recover, from a second terminal
+on the host, find the container (`claude-sandbox sessions` in the project directory, the
+CONTAINER column) and resume every process in it:
 
 ```bash
-docker exec <container> sh -c 'for p in /proc/[0-9]*; do kill -s CONT "${p#/proc/}" 2>/dev/null; done'
+docker exec -u 0 <container> sh -c 'for p in /proc/[0-9]*; do kill -s CONT "${p#/proc/}" 2>/dev/null; done; true'
 ```
 
-Then press `ctrl+l` in the stuck terminal to redraw. Without a second terminal: press the detach
-keys (default `ctrl-q` `ctrl-q`), run the command above, then `claude-sandbox --attach=<noun>`.
+Claude Code redraws when it resumes; if the screen stays wrong, press `ctrl+l` in that terminal.
+Without a second terminal, for a session you launched or attached to: press the detach keys
+(default `ctrl-q` `ctrl-q`), run the command above, then `claude-sandbox --attach=<noun>` (the
+INSTANCE column). A joined session needs the second terminal: detaching a joined session loses
+it (see the detach keys above).
 
-`docker kill --signal CONT <container>` alone is not enough: it reaches only the container's
-first process, not a joined session or the paused child processes. A `ctrl+c` pressed while
-paused is delivered on resume; ignore a "press ctrl+c again to exit" prompt. Closing the tab
-while paused ends the session as above, but the stop waits its full 30 seconds and then the
-container is killed.
+`docker kill --signal CONT <container>` is not enough: the container's init passes it on to the
+main session's Claude Code process only, not to a joined session or the paused child processes.
+Keys pressed while paused are not lost: text typed then may reach Claude Code when it resumes (a
+typed `fg` and Enter may be sent as a prompt), and a `ctrl+c` may interrupt or end the session.
+Type nothing in that terminal until it is resumed. Closing the tab while paused is not a clean
+way out: with End on hang-up on, the stop may wait its full 30 seconds and then kill the
+container, because a paused Claude Code cannot exit. Resume it first. With End on hang-up off,
+the container stays paused and the steps above still recover it.
 
 ### Starting detached
 
