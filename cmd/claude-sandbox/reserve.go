@@ -578,8 +578,7 @@ var shellSafe = regexp.MustCompile(`^[A-Za-z0-9._/+@:=,-]+$`)
 // attachCommand is the copy-paste command that attaches to instance: "--attach"
 // looks only at the current project's sessions (CS-SESS-030), so it is
 // prefixed with "cd <project> &&" — $HOME shortened to ~, shell-quoted when
-// needed. The same shape bin/notify-webhook builds (CS-LNCH-111): the cd is
-// omitted for a path that is not absolute, is longer than 300 bytes, or holds
+// needed. The cd is omitted for a path that is not absolute, is longer than 300 bytes, or holds
 // a control character, a backtick or a backslash (fish honours \' inside
 // single quotes, so no quoting is safe for it).
 func attachCommand(projectDir, home, instance string) string {

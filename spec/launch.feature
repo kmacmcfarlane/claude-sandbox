@@ -206,22 +206,44 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       "permission_prompt" or "idle_prompt"
     Then the drop-in runs /opt/claude-sandbox/bin/notify-webhook, still with "|| true",
       and that script posts ONE Discord message naming, when each is known:
-      the session's name, its instance noun, the project directory's basename,
-      the notification kind, and how to reach the session
-    And the reach line is "Attach: `cd <project path> && claude-sandbox --attach=<noun>`
-      · container `<name>`" for a container's primary session — copy-pasteable from
-      anywhere, because attach looks only at the current project's sessions
-      (CS-SESS-030); the path is CLAUDE_SANDBOX_PROJECT_DIR with $HOME shortened to ~
-      and shell-quoted when it needs it, and the "cd … &&" is dropped when the path
-      is unset, relative, over 300 characters or holds a control character, a
-      backtick or a backslash (fish honours \' inside single quotes, so no quoting
-      is safe for it); a noun that does not match ^[a-z0-9-]+$ gets no command at
-      all, only "Container: `<name>`" — "Joined session (not attachable)" for a
-      joined one (CS-SESS-075), "Headless session (SDK client)" for a headless one
-      — both with the container name — and the container name alone without a noun
-    And for a permission prompt only, the CLI's own one-line message is quoted in a
-      code span ("Claude needs your permission to use <tool>"): it names the tool and
-      carries no transcript content; the idle message is fixed and adds nothing
+      the session's name, its instance noun, the project, the notification kind
+      and the container
+    And the message reads, for an idle prompt:
+      """
+      ⏸ **`email-de`** (kite) · `communications/email` — waiting for your reply
+      `claude-sandbox-communications-email-e84557-kite`
+      """
+      and for a permission prompt:
+      """
+      🔐 **`email-de`** (kite) · `communications/email` — needs your permission
+      Claude needs your permission to use Bash
+      `claude-sandbox-communications-email-e84557-kite`
+      """
+    And line 1 is the kind's symbol, the session's name in bold, the instance noun in
+      parentheses, the project as the LAST TWO components of CLAUDE_SANDBOX_PROJECT_DIR
+      (else the payload's cwd; one component when the path has only one), then the
+      kind's phrase; any other or empty kind gets "🔔 … — needs your input"
+    # The approved format showed the name as plain bold. Bold text is still
+    # markdown (links, autolinks, emphasis, masked links), so the name is a bold
+    # CODE SPAN: the one rendering that is injection-safe without relying on
+    # Discord's backslash-escape rules.
+    And the noun is plain text only when it matches ^[a-z0-9-]+$ (nothing in it is
+      markdown), else a code span
+    And the last line is the container name in a code span; a joined session
+      (CLAUDE_SANDBOX_JOINED=1, CS-SESS-075) ends it with " · joined session" and drops
+      the noun from line 1 (it cannot be reached by its noun: attach reaches the
+      container's primary); a headless one ends it with " · background session (Paseo)"
+    And there is no attach command: the container name and the noun are enough to
+      find the session, and a pasteable command would land a joined or headless
+      ping somewhere else
+    And a missing field is left out: no name gives the noun alone in bold, no name and
+      no noun gives the project alone, no container drops the container from the last
+      line (a joined/headless tag alone stays)
+    And for a permission prompt only, the CLI's own one-line message is line 2
+      ("Claude needs your permission to use <tool>"): plain text when every character
+      is a letter, digit, space or one of . , ' ( ) -; else the tool after that fixed
+      prefix (or the whole message) goes in a code span, so "mcp__gh__x" is never
+      underlined; it carries no transcript content; the idle message adds nothing
     And the launcher supplies the facts the container did not have:
       CLAUDE_SANDBOX_INSTANCE (the noun; unset for ralph, which has none, exactly
       as the claude-sandbox.instance label is), CLAUDE_SANDBOX_CONTAINER and
@@ -243,13 +265,13 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
     # carries CLAUDE_PID and CLAUDE_CODE_SESSION_ID. The matcher is matched
     # against notification_type, not message.
     And every interpolated field is truncated by codepoint, has control characters
-      and backticks replaced, and sits inside a code span, so a name like
-      "[x](http://y)" or "_a_" renders as text; the body is built by jq (never string
+      and backticks replaced, and sits inside a code span unless it holds only the
+      characters named above, so a name like "[x](http://y)" or "_a_" renders as
+      text; the body is built by jq (never string
       concatenation) and sets allowed_mentions.parse to [] and flags to 4
       (SUPPRESS_EMBEDS), so no text can ping anyone or unfurl a link
     And nothing else leaves the container: no env value, no token, no webhook URL,
-      no path but the project's (basename in the header, ~-shortened in the attach
-      command), no transcript content
+      no path but the project's last two components, no transcript content
     And the webhook URL reaches curl as a -K config on a pipe, never in any argv,
       with globoff so {} and [] in it are literal, and the body is sent with
       --data-binary
@@ -2188,8 +2210,8 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       Attach: cd <project dir> && claude-sandbox --attach=<noun>   (detach again with <keys>)
       """
       where <keys> is the resolved detachKeys sequence (CS-SESS-036), which the
-      later attach carries, and <project dir> is written as bin/notify-webhook
-      writes it (CS-LNCH-111): $HOME shortened to ~, shell-quoted when needed,
+      later attach carries, and <project dir> is written with
+      $HOME shortened to ~, shell-quoted when needed,
       and "cd … &&" left out for a path that is not absolute, is over 300
       bytes, or holds a control character, a backtick or a backslash
     And the launcher exits 0 while the session keeps running

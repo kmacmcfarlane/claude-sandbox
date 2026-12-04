@@ -765,10 +765,11 @@ Feature: Sessions — discovery, multi-instance launch, attach/join, config drif
     Then the docker exec passes "-e CLAUDE_SANDBOX_JOINED=1" to that exec only
     And the container itself never carries CLAUDE_SANDBOX_JOINED, so the primary
       session and every other join started without it do not see it
-    # The baked Notification hook (CS-LNCH-111) offers "claude-sandbox --attach=<noun>"
-    # to reach a waiting session, and attach reaches the container's PRIMARY
-    # claude. A joined session is a docker exec that cannot be reattached, so its
-    # ping must say so instead of pointing at a different session.
+    # The baked Notification hook (CS-LNCH-111) names a waiting session by its
+    # noun, and attach by that noun reaches the container's PRIMARY claude. A
+    # joined session is a docker exec that cannot be reattached, so its ping
+    # drops the noun and says "joined session" instead of pointing at a
+    # different session.
 
   # ---- the resume guard: one conversation, one session ----
   #
