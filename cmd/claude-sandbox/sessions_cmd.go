@@ -911,8 +911,8 @@ func joinInto(env *Env, s sessions.Session, projectDir, hostUser, model, configu
 	// The helper lands this claude on the container's pid class (CS-SESS-044,
 	// CS-PID-005); CLAUDE_SANDBOX_PID_CLASS is inherited from the container.
 	// CS-SESS-075: CLAUDE_SANDBOX_JOINED tells the baked Notification hook
-	// that this claude is not the container's primary, so its ping does not
-	// offer an --attach that would land on a different session.
+	// that this claude is not the container's primary, so its ping drops the
+	// noun and tags the container line " · joined session".
 	args := []string{"exec", "-it", "--detach-keys=" + detachKeys, "-u", hostUser,
 		"-e", "CLAUDE_SANDBOX_JOINED=1"}
 	// CS-SESS-090: docker exec starts the new claude with the CONTAINER's

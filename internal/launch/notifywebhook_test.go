@@ -482,6 +482,53 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 			Expect(content).To(ContainSubstring("\nClaude needs your permission to use `mcp__gh__create_issue`\n"))
 		})
 
+		It("CS-LNCH-111: a \"*\" in the name cannot close the bold early", func() {
+			record("17", "SID", "x** [y](http://e) **")
+			run(payload("SID", idleMsg, "idle_prompt"), hookURL, "CLAUDE_PID=17",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("⏸ **`x   [y](http://e)`** (otter) · `a/b` — waiting for your reply"))
+			// The only "*" left are the bold's own two pairs.
+			Expect(strings.Count(content, "*")).To(Equal(4))
+		})
+
+		It("CS-LNCH-111: a code-spanned noun inside bold, with no name, has no \"*\" either", func() {
+			run(payload("SID", idleMsg, "idle_prompt"), hookURL,
+				"CLAUDE_SANDBOX_INSTANCE=Ot**ter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("⏸ **`Ot  ter`** · `a/b` — waiting for your reply"))
+		})
+
+		DescribeTable("CS-LNCH-111: a permission message starting with a list marker is code-spanned",
+			func(msg string) {
+				run(payload("SID", msg, "permission_prompt"), hookURL, "CLAUDE_SANDBOX_INSTANCE=otter")
+				_, content, ok := posted()
+				Expect(ok).To(BeTrue())
+				Expect(content).To(HaveSuffix("\n`" + msg + "`"))
+			},
+			Entry("dash", "- 1. x"),
+			Entry("number", "1. x"),
+		)
+
+		DescribeTable("CS-LNCH-111: project paths and missing containers",
+			func(want string, env ...string) {
+				run(`{"notification_type":"idle_prompt"}`, append([]string{hookURL}, env...)...)
+				_, content, ok := posted()
+				Expect(ok).To(BeTrue())
+				Expect(content).To(Equal(want))
+			},
+			Entry("a trailing slash", "⏸ **otter** · `a/b` — waiting for your reply",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b/"),
+			Entry("the root has no project segment", "⏸ **otter** — waiting for your reply",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/"),
+			Entry("joined with no container: the tag alone", "⏸ `a/b` — waiting for your reply\njoined session",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b", "CLAUDE_SANDBOX_JOINED=1"),
+			Entry("headless with no container: the tag alone", "⏸ **otter** · `a/b` — waiting for your reply\nbackground session (Paseo)",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b", "CLAUDE_SANDBOX_MODE=headless"),
+		)
+
 		It("CS-LNCH-111: a permission message without the fixed prefix is code-spanned whole", func() {
 			run(payload("SID", "use *this* [now](http://y)", "permission_prompt"),
 				hookURL, "CLAUDE_SANDBOX_INSTANCE=otter")

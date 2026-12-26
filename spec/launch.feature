@@ -221,12 +221,16 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       """
     And line 1 is the kind's symbol, the session's name in bold, the instance noun in
       parentheses, the project as the LAST TWO components of CLAUDE_SANDBOX_PROJECT_DIR
-      (else the payload's cwd; one component when the path has only one), then the
-      kind's phrase; any other or empty kind gets "🔔 … — needs your input"
+      (else the payload's cwd — which, with CLAUDE_SANDBOX_PROJECT_DIR unset, may be
+      a worktree, so the last two components can be
+      "worktrees/<name>"; one component when the path has only one, none for "/"),
+      then the kind's phrase; any other or empty kind gets "🔔 … — needs your input"
     # The approved format showed the name as plain bold. Bold text is still
-    # markdown (links, autolinks, emphasis, masked links), so the name is a bold
-    # CODE SPAN: the one rendering that is injection-safe without relying on
-    # Discord's backslash-escape rules.
+    # markdown (links, autolinks, emphasis, masked links), so the name is a CODE
+    # SPAN INSIDE BOLD, with "*" replaced by a space in it so the bold cannot
+    # close early (a name "x** <https://e> **" would otherwise end the bold and
+    # put a live link outside the span) — no reliance on Discord's
+    # backslash-escape rules.
     And the noun is plain text only when it matches ^[a-z0-9-]+$ (nothing in it is
       markdown), else a code span
     And the last line is the container name in a code span; a joined session
@@ -241,7 +245,8 @@ Feature: Launcher — flags, mounts, injections, container command (CS-LNCH)
       line (a joined/headless tag alone stays)
     And for a permission prompt only, the CLI's own one-line message is line 2
       ("Claude needs your permission to use <tool>"): plain text when every character
-      is a letter, digit, space or one of . , ' ( ) -; else the tool after that fixed
+      is a letter, digit, space or one of . , ' ( ) - and the first is a letter
+      (so "- x" or "1. x" is never a list marker); else the tool after that fixed
       prefix (or the whole message) goes in a code span, so "mcp__gh__x" is never
       underlined; it carries no transcript content; the idle message adds nothing
     And the launcher supplies the facts the container did not have:

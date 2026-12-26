@@ -42,10 +42,11 @@
 # a token, the webhook URL, any other path, or anything from the transcript.
 #
 # Markdown: every interpolated value sits inside a code span (backticks are
-# stripped from them first) — the name too, as a bold code span, since plain
-# bold would still be live markdown — except a noun matching ^[a-z0-9-]+$ and
-# a permission message of letters, digits, spaces and . , ' ( ) -, which hold
-# no markdown. So a session named "[x](http://y)" or "_a_" renders as text,
+# stripped from them first) — the name too, as a code span inside bold, with
+# "*" replaced so the bold cannot close early, since plain bold would still be
+# live markdown — except a noun matching ^[a-z0-9-]+$ and a permission
+# message that starts with a letter and holds only letters, digits, spaces and
+# . , ' ( ) -, which hold no markdown. So a session named "[x](http://y)" or "_a_" renders as text,
 # and the post sets flags=4 (SUPPRESS_EMBEDS) and allowed_mentions.parse=[]
 # so nothing unfurls and nothing pings.
 #
@@ -127,9 +128,11 @@ content=$(printf '%s' "$parsed" | jq -r \
   | ((if $projectdir != "" then $projectdir else (.cwd // "") end)
      | tostring | split("/") | map(select(. != "")) | .[-2:] | join("/")
      | clean(80))                                                       as $project
-  | ($name | clean(80))                                                 as $who
+  # Inside bold, so a "*" (which could close the bold early) becomes a space.
+  | ($name | clean(80) | gsub("[*]"; " ") | sub("[ ]+$"; ""))                         as $who
   # A joined session cannot be reached by its noun, so it is not shown.
-  | (if $joined == "1" then "" else ($instance | clean(40)) end)       as $noun
+  | (if $joined == "1" then ""
+     else ($instance | clean(40) | gsub("[*]"; " ") | sub("[ ]+$"; "")) end)               as $noun
   | ($container | clean(120))                                           as $ctr
   # A noun the launcher could have picked holds no markdown; anything else
   # goes in a code span like every other value.
@@ -140,8 +143,9 @@ content=$(printf '%s' "$parsed" | jq -r \
   | (if   $kind == "permission_prompt" then "needs your permission"
      elif $kind == "idle_prompt"       then "waiting for your reply"
      else "needs your input" end)                                       as $phrase
-  # The name is a bold code span, not plain bold: bold text is still
-  # markdown (links, autolinks, emphasis), a code span is not.
+  # The name is a code span inside bold, not plain bold: bold text is still
+  # markdown (links, autolinks, emphasis), a code span is not, and with "*"
+  # replaced the bold cannot close early around it.
   | (if   $who != "" and $noun != "" then "**\($who | code)** (\($nountxt))"
      elif $who != ""                 then "**\($who | code)**"
      elif $noun != ""                then "**\($nountxt)**"
@@ -151,7 +155,8 @@ content=$(printf '%s' "$parsed" | jq -r \
   | ("Claude needs your permission to use ")                            as $pfx
   | ($msg
      | if . == "" then ""
-       elif test("^[A-Za-z0-9 .,\u0027()-]+$") then .
+       # A leading letter: "- x" or "1. x" would be a list marker.
+       elif test("^[A-Za-z][A-Za-z0-9 .,\u0027()-]*$") then .
        elif startswith($pfx) and length > ($pfx | length)
          then $pfx + (.[($pfx | length):] | code)
        else code end)                                                   as $msgtxt
