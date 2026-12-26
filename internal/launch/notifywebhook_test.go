@@ -288,41 +288,51 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 		const permMsg = "Claude needs your permission to use Bash"
 		const idleMsg = "Claude is waiting for your input"
 
-		It("CS-LNCH-111: names the session, the project, the kind and how to reach it", func() {
-			record("4242", "SID", "claude-sandbox librarian")
+		It("CS-LNCH-111: a permission ping names the session, noun, project, tool and container", func() {
+			record("4242", "SID", "email-de")
 			run(payload("SID", permMsg, "permission_prompt"),
 				hookURL,
 				"CLAUDE_PID=4242",
-				"CLAUDE_SANDBOX_INSTANCE=otter",
-				"CLAUDE_SANDBOX_CONTAINER=claude-sandbox-work-cs-a1b2c3-otter",
+				"CLAUDE_SANDBOX_INSTANCE=kite",
+				"CLAUDE_SANDBOX_CONTAINER=claude-sandbox-communications-email-e84557-kite",
 				"CLAUDE_SANDBOX_MODE=claude",
 				"HOME=/home/rt",
-				"CLAUDE_SANDBOX_PROJECT_DIR=/home/rt/work/src/claude-sandbox")
+				"CLAUDE_SANDBOX_PROJECT_DIR=/home/rt/work/communications/email")
 
 			url, content, ok := posted()
 			Expect(ok).To(BeTrue())
 			Expect(url).To(Equal("https://webhook.invalid/hook"))
 			Expect(content).To(Equal(
-				"🔔 permission prompt · **`claude-sandbox librarian`** (`otter`) · project `claude-sandbox`\n" +
-					"> `Claude needs your permission to use Bash`\n" +
-					"Attach: `cd ~/work/src/claude-sandbox && claude-sandbox --attach=otter` · container `claude-sandbox-work-cs-a1b2c3-otter`"))
-			// The project path only with $HOME shortened; never the URL, and
-			// nothing else from the registry record.
+				"🔐 **`email-de`** (kite) · `communications/email` — needs your permission\n" +
+					"Claude needs your permission to use Bash\n" +
+					"`claude-sandbox-communications-email-e84557-kite`"))
+			// Only the last two components of the project; never the URL, no
+			// attach command, and nothing else from the registry record.
 			Expect(content).NotTo(ContainSubstring("/home/rt"))
+			Expect(content).NotTo(ContainSubstring("--attach"))
 			Expect(content).NotTo(ContainSubstring("webhook.invalid"))
 			Expect(content).NotTo(ContainSubstring("SECRET"))
 			Expect(content).NotTo(ContainSubstring("/secret"))
 		})
 
 		It("CS-LNCH-111: an idle ping quotes no message, and the project falls back to cwd", func() {
-			record("17", "RID", "claude-sandbox-61")
+			record("17", "RID", "email-de")
 			run(payload("RID", idleMsg, "idle_prompt"),
-				hookURL, "CLAUDE_PID=17", "CLAUDE_SANDBOX_INSTANCE=heron")
+				hookURL, "CLAUDE_PID=17", "CLAUDE_SANDBOX_INSTANCE=kite",
+				"CLAUDE_SANDBOX_CONTAINER=claude-sandbox-communications-email-e84557-kite")
 
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(Equal("🔔 idle · **`claude-sandbox-61`** (`heron`) · project `fromcwd`\n" +
-				"Attach: `claude-sandbox --attach=heron`"))
+			Expect(content).To(Equal("⏸ **`email-de`** (kite) · `ws/fromcwd` — waiting for your reply\n" +
+				"`claude-sandbox-communications-email-e84557-kite`"))
+		})
+
+		It("CS-LNCH-111: a one-component project path gives one component", func() {
+			run(payload("SID", idleMsg, "idle_prompt"), hookURL,
+				"CLAUDE_SANDBOX_INSTANCE=kite", "CLAUDE_SANDBOX_PROJECT_DIR=/solo")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("⏸ **kite** · `solo` — waiting for your reply"))
 		})
 
 		It("CS-LNCH-111: the session id may come from CLAUDE_CODE_SESSION_ID", func() {
@@ -331,7 +341,7 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 				"CLAUDE_PID=17", "CLAUDE_CODE_SESSION_ID=ENVSID")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(Equal("🔔 idle · **`from-env`**"))
+			Expect(content).To(Equal("⏸ **`from-env`** — waiting for your reply"))
 		})
 
 		It("CS-LNCH-111: reads only this session's record, and only when its sessionId matches", func() {
@@ -346,7 +356,7 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 			Expect(ok).To(BeTrue())
 			Expect(content).NotTo(ContainSubstring("not-me"))
 			Expect(content).NotTo(ContainSubstring("wrong-file"))
-			Expect(content).To(HavePrefix("🔔 idle · **`otter`**"))
+			Expect(content).To(HavePrefix("⏸ **otter** · "))
 		})
 
 		It("CS-LNCH-111: a CLAUDE_PID that is not a number cannot name another file", func() {
@@ -359,24 +369,39 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 			Expect(content).NotTo(ContainSubstring("PWNED"))
 		})
 
-		It("CS-LNCH-111, CS-SESS-075: a joined session is not offered an attach", func() {
-			run(payload("SID", idleMsg, "idle_prompt"), hookURL,
-				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_CONTAINER=cs-otter",
+		It("CS-LNCH-111, CS-SESS-075: a joined session drops the noun and says it is joined", func() {
+			record("17", "SID", "email-de")
+			run(payload("SID", idleMsg, "idle_prompt"), hookURL, "CLAUDE_PID=17",
+				"CLAUDE_SANDBOX_INSTANCE=kite", "CLAUDE_SANDBOX_CONTAINER=cs-kite",
+				"CLAUDE_SANDBOX_PROJECT_DIR=/w/communications/email",
 				"CLAUDE_SANDBOX_MODE=claude", "CLAUDE_SANDBOX_JOINED=1")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(HaveSuffix("\nJoined session (not attachable) · container `cs-otter`"))
+			Expect(content).To(Equal("⏸ **`email-de`** · `communications/email` — waiting for your reply\n" +
+				"`cs-kite` · joined session"))
+			Expect(content).NotTo(ContainSubstring("(kite)"))
 			Expect(content).NotTo(ContainSubstring("--attach"))
 		})
 
-		It("CS-LNCH-111: a headless session is not offered an attach", func() {
-			run(payload("SID", permMsg, "permission_prompt"), hookURL,
-				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_CONTAINER=cs-otter",
+		It("CS-LNCH-111: a headless session says it is a background session", func() {
+			record("17", "SID", "email-de")
+			run(payload("SID", permMsg, "permission_prompt"), hookURL, "CLAUDE_PID=17",
+				"CLAUDE_SANDBOX_INSTANCE=kite", "CLAUDE_SANDBOX_CONTAINER=cs-kite",
+				"CLAUDE_SANDBOX_PROJECT_DIR=/w/communications/email",
 				"CLAUDE_SANDBOX_MODE=headless")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(HaveSuffix("\nHeadless session (SDK client) · container `cs-otter`"))
-			Expect(content).NotTo(ContainSubstring("--attach"))
+			Expect(content).To(Equal("🔐 **`email-de`** (kite) · `communications/email` — needs your permission\n" +
+				"Claude needs your permission to use Bash\n" +
+				"`cs-kite` · background session (Paseo)"))
+		})
+
+		It("CS-LNCH-111: an unknown kind gets the neutral symbol and phrase", func() {
+			run(payload("SID", "whatever", "auth_success"), hookURL,
+				"CLAUDE_SANDBOX_INSTANCE=kite", "CLAUDE_SANDBOX_CONTAINER=cs-kite")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("🔔 **kite** · `ws/fromcwd` — needs your input\n`cs-kite`"))
 		})
 
 		It("CS-LNCH-111: an unset webhook URL posts nothing at all", func() {
@@ -393,8 +418,15 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 				"CLAUDE_SANDBOX_PROJECT_DIR=/w/myproj")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(Equal("🔔 needs your input · project `myproj`\n" +
-				"Container: `claude-sandbox-w-p-a1b2c3-ralph`"))
+			Expect(content).To(Equal("🔔 `w/myproj` — needs your input\n" +
+				"`claude-sandbox-w-p-a1b2c3-ralph`"))
+		})
+
+		It("CS-LNCH-111: the container alone still identifies the session", func() {
+			run("{}", hookURL, "CLAUDE_SANDBOX_CONTAINER=cs-x")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("🔔 needs your input\n`cs-x`"))
 		})
 
 		It("CS-LNCH-111: degrades to the line it posted before when nothing identifies the session", func() {
@@ -430,62 +462,87 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
+			// A noun the launcher could not have picked goes in a code span.
 			Expect(content).To(ContainSubstring("**`say \"hi\"  rm  \\ back slash`** (`ot ter`)"))
 			// The message is cut at 160 codepoints.
-			Expect(content).To(ContainSubstring("\n> `Claude needs your permission to use AAAA"))
+			Expect(content).To(ContainSubstring("\nClaude needs your permission to use AAAA"))
 			Expect(content).NotTo(ContainSubstring(strings.Repeat("A", 160-len("Claude needs your permission to use ")+1)))
-			// No injected line breaks: header, quote, reach.
+			// No injected line breaks: header, message, container.
 			Expect(strings.Split(content, "\n")).To(HaveLen(3))
 		})
 
-		It("CS-LNCH-111: a name cannot become live markdown: it sits in a code span", func() {
+		It("CS-LNCH-111: a name cannot become live markdown: it sits in a bold code span", func() {
 			record("17", "SID", "[x](http://y) _a_ @everyone")
 			run(payload("SID", "Claude needs your permission to use mcp__gh__create_issue", "permission_prompt"),
-				hookURL, "CLAUDE_PID=17", "CLAUDE_SANDBOX_INSTANCE=otter")
+				hookURL, "CLAUDE_PID=17", "CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_CONTAINER=cs-x")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(HavePrefix("🔔 permission prompt · **`[x](http://y) _a_ @everyone`** (`otter`)"))
-			// The tool name in the quoted message is in a code span too.
-			Expect(content).To(ContainSubstring("\n> `Claude needs your permission to use mcp__gh__create_issue`\n"))
+			Expect(content).To(HavePrefix("🔐 **`[x](http://y) _a_ @everyone`** (otter)"))
+			// A tool name with markdown characters goes in a code span.
+			Expect(content).To(ContainSubstring("\nClaude needs your permission to use `mcp__gh__create_issue`\n"))
 		})
 
-		It("CS-LNCH-111: the attach command shell-quotes a project path that needs it", func() {
-			run(payload("SID", idleMsg, "idle_prompt"), hookURL,
-				"HOME=/home/u", "CLAUDE_SANDBOX_INSTANCE=otter",
-				"CLAUDE_SANDBOX_PROJECT_DIR=/home/u/my proj's")
+		It("CS-LNCH-111: a \"*\" in the name cannot close the bold early", func() {
+			record("17", "SID", "x** [y](http://e) **")
+			run(payload("SID", idleMsg, "idle_prompt"), hookURL, "CLAUDE_PID=17",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(HaveSuffix("\nAttach: `cd ~/'my proj'\\''s' && claude-sandbox --attach=otter`"))
+			Expect(content).To(Equal("⏸ **`x   [y](http://e)`** (otter) · `a/b` — waiting for your reply"))
+			// The only "*" left are the bold's own two pairs.
+			Expect(strings.Count(content, "*")).To(Equal(4))
 		})
 
-		It("CS-LNCH-111: a project outside $HOME keeps its full path; a mangled one is omitted", func() {
+		It("CS-LNCH-111: a code-spanned noun inside bold, with no name, has no \"*\" either", func() {
 			run(payload("SID", idleMsg, "idle_prompt"), hookURL,
-				"HOME=/home/u", "CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/srv/p")
-			_, content, _ := posted()
-			Expect(content).To(HaveSuffix("\nAttach: `cd /srv/p && claude-sandbox --attach=otter`"))
-
-			for _, bad := range []string{"/srv/a`b", `/srv/a\' ; echo pwned ; '`} {
-				run(payload("SID", idleMsg, "idle_prompt"), hookURL,
-					"HOME=/home/u", "CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR="+bad)
-				_, content, _ = posted()
-				// A backslash too: fish honours \' inside single quotes.
-				Expect(content).To(HaveSuffix("\nAttach: `claude-sandbox --attach=otter`"), bad)
-				// The basename still names the project, as text in a code span;
-				// what must not appear is a command a shell would run.
-				Expect(content).NotTo(ContainSubstring("`cd "))
-			}
+				"CLAUDE_SANDBOX_INSTANCE=Ot**ter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("⏸ **`Ot  ter`** · `a/b` — waiting for your reply"))
 		})
 
-		It("CS-LNCH-111: a noun the launcher could not have picked gets no pasteable command", func() {
-			for _, bad := range []string{"Otter", "ot;ter", "ot ter", "-" + "$(x)"} {
-				run(payload("SID", idleMsg, "idle_prompt"), hookURL,
-					"CLAUDE_SANDBOX_INSTANCE="+bad, "CLAUDE_SANDBOX_CONTAINER=cs-otter",
-					"CLAUDE_SANDBOX_PROJECT_DIR=/srv/p")
+		DescribeTable("CS-LNCH-111: a permission message starting with a list marker is code-spanned",
+			func(msg string) {
+				run(payload("SID", msg, "permission_prompt"), hookURL, "CLAUDE_SANDBOX_INSTANCE=otter")
 				_, content, ok := posted()
 				Expect(ok).To(BeTrue())
-				Expect(content).NotTo(ContainSubstring("--attach"), bad)
-				Expect(content).To(HaveSuffix("\nContainer: `cs-otter`"), bad)
-			}
+				Expect(content).To(HaveSuffix("\n`" + msg + "`"))
+			},
+			Entry("dash", "- 1. x"),
+			Entry("number", "1. x"),
+		)
+
+		DescribeTable("CS-LNCH-111: project paths and missing containers",
+			func(want string, env ...string) {
+				run(`{"notification_type":"idle_prompt"}`, append([]string{hookURL}, env...)...)
+				_, content, ok := posted()
+				Expect(ok).To(BeTrue())
+				Expect(content).To(Equal(want))
+			},
+			Entry("a trailing slash", "⏸ **otter** · `a/b` — waiting for your reply",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b/"),
+			Entry("the root has no project segment", "⏸ **otter** — waiting for your reply",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/"),
+			Entry("joined with no container: the tag alone", "⏸ `a/b` — waiting for your reply\njoined session",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b", "CLAUDE_SANDBOX_JOINED=1"),
+			Entry("headless with no container: the tag alone", "⏸ **otter** · `a/b` — waiting for your reply\nbackground session (Paseo)",
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/a/b", "CLAUDE_SANDBOX_MODE=headless"),
+		)
+
+		It("CS-LNCH-111: a permission message without the fixed prefix is code-spanned whole", func() {
+			run(payload("SID", "use *this* [now](http://y)", "permission_prompt"),
+				hookURL, "CLAUDE_SANDBOX_INSTANCE=otter")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(HaveSuffix("\n`use *this* [now](http://y)`"))
+		})
+
+		It("CS-LNCH-111: a project path with markdown characters stays in its code span", func() {
+			run(payload("SID", idleMsg, "idle_prompt"), hookURL,
+				"CLAUDE_SANDBOX_INSTANCE=otter", "CLAUDE_SANDBOX_PROJECT_DIR=/srv/[a](http:/y)/p`q")
+			_, content, ok := posted()
+			Expect(ok).To(BeTrue())
+			Expect(content).To(Equal("⏸ **otter** · `y)/p q` — waiting for your reply"))
 		})
 
 		It("CS-LNCH-111: a URL with {} or [] reaches curl unglobbed, via the config only", func() {
@@ -513,7 +570,7 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 			Expect(string(out)).To(BeEmpty())
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(ContainSubstring("--attach=otter"))
+			Expect(content).To(ContainSubstring("**otter**"))
 		})
 
 		It("CS-LNCH-111: truncates by codepoint, never splitting a multibyte character", func() {
@@ -521,7 +578,7 @@ var _ = Describe("CS-LNCH-111: the notification ping names the waiting session",
 			run(payload("SID", idleMsg, "idle_prompt"), hookURL, "CLAUDE_PID=17")
 			_, content, ok := posted()
 			Expect(ok).To(BeTrue())
-			Expect(content).To(Equal("🔔 idle · **`" + strings.Repeat("é", 80) + "`** · project `fromcwd`"))
+			Expect(content).To(Equal("⏸ **`" + strings.Repeat("é", 80) + "`** · `ws/fromcwd` — waiting for your reply"))
 		})
 	})
 

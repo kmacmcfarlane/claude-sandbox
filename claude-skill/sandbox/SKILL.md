@@ -226,7 +226,7 @@ A project can host several sessions, each new session in its own `--rm` containe
 
 ### Other Keys and Webhooks
 - **`sharedPeerRegistry: true`** (off by default; `CLAUDE_SANDBOX_SHARED_PEER_REGISTRY`) bridges `/peers` and messaging between sandboxes whose `CLAUDE_CONFIG_DIR` differs. It replaces each container's registry, so every session to be seen must have it on and be relaunched — README § Shared peer registry
-- **Notifications:** `CLAUDE_NOTIFICATION_WEBHOOK_URL` in `.claude-sandbox/env` makes the built-in Notification hook post a Discord message naming the waiting session (permission prompt or idle) with its attach command; `DISCORD_WEBHOOK_URL` enables the bundled `send_discord_notification` MCP tool — README § Notification hooks, § Discord MCP server
+- **Notifications:** `CLAUDE_NOTIFICATION_WEBHOOK_URL` in `.claude-sandbox/env` makes the built-in Notification hook post a Discord message naming the waiting session (permission prompt or idle), its noun, project and container; `DISCORD_WEBHOOK_URL` enables the bundled `send_discord_notification` MCP tool — README § Notification hooks, § Discord MCP server
 - **`dockerfileDir` / `dockerfile`** (or `CLAUDE_SANDBOX_DOCKERFILE_DIR` / `CLAUDE_SANDBOX_DOCKERFILE`, which win) point at a child Dockerfile elsewhere; the build context becomes `dockerfileDir` — README § Child Dockerfile
 
 ### Time Zone

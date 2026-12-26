@@ -289,7 +289,7 @@ var _ = Describe("detached launch (CS-LNCH-113..119)", func() {
 		Entry("restarting", "restarting"),
 	)
 
-	DescribeTable("CS-LNCH-113: the attach command is the notify-webhook's copy-paste shape",
+	DescribeTable("CS-LNCH-113: the attach command is a copy-paste shape",
 		func(project, home, want string) {
 			Expect(attachCommand(project, home, "otter")).To(Equal(want))
 		},
